@@ -4,6 +4,7 @@ using MangaJaNaiConverterGui.Drivers;
 using MangaJaNaiConverterGui.Services;
 using Newtonsoft.Json;
 using ReactiveUI;
+using ReactiveUI.Binding;
 using ReactiveUI.Primitives;
 using Splat;
 using System;
