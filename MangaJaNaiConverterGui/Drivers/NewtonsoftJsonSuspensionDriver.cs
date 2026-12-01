@@ -8,7 +8,7 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace MangaJaNaiConverterGui.Drivers
 {
-    public class NewtonsoftJsonSuspensionDriver : ISuspensionDriver
+    public class NewtonsoftJsonSuspensionDriver : IUnsafeSuspensionDriver
     {
         public const string DefaultStateFilename = "appstate2.json";
 
