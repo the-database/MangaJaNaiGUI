@@ -7,8 +7,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia.Headless.XUnit" Version="12.1.5" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="Avalonia.Headless.XUnit" Version="12.2.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.2" />
     <!-- xunit 3.x: Avalonia.Headless.XUnit 12.1.5 is built against it, and with xunit.v3 4 its
          [AvaloniaFact] tests fail at discovery (MissingMethodException). -->
     <PackageReference Include="xunit.v3" Version="3.2.2" />
