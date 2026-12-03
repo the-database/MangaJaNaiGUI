@@ -9,7 +9,8 @@ using System.Threading.Tasks;
 namespace MangaJaNaiConverterGui.Tests
 {
     // A backend with these models installed and no upscaling engine (so device and model-info
-    // queries return nothing).
+    // queries return nothing). CUDA has TensorRT and the built-in kernels, as a default install on
+    // an NVIDIA GPU, unless a test says otherwise.
     public sealed class FakeBackendService(string[] models) : IBackendService
     {
         public string AppStateFolder => Path.GetTempPath();
@@ -19,8 +20,9 @@ namespace MangaJaNaiConverterGui.Tests
         public string InferenceDirectory => Path.Combine(AppStateFolder, "no-such-inference-dir");
         public string BackendExePath => Path.Combine(InferenceDirectory, BackendService.Exe("mangajanai_upscale"));
         public bool IsBackendInstalled => false;
-        public bool IsTensorRtRtxInstalled => false;
-        public bool IsTensorRtRuntimeInstalled => false;
+        public bool IsTensorRtRtxInstalled { get; init; }
+        public bool IsTensorRtRuntimeInstalled { get; init; } = true;
+        public bool IsCudaNativeAvailable { get; init; } = true;
         public string UserModelsDirectory => AppStateFolder;
         public IReadOnlyList<string> StoreModelsDirectories => [];
         public string BundledModelsDirectory => AppStateFolder;
@@ -44,7 +46,9 @@ namespace MangaJaNaiConverterGui.Tests
         public Task<string?> DownloadUpdateAsync(Action<string>? onLine, CancellationToken ct) => Task.FromResult<string?>(null);
         public void ApplyUpdateOnExit() { }
         public string? TakeLastUpdateError() => null;
-        public Task<string> GetComponentsJsonAsync() => Task.FromResult("");
+        // what --components --json prints (none by default)
+        public string ComponentsJson { get; init; } = "";
+        public Task<string> GetComponentsJsonAsync() => Task.FromResult(ComponentsJson);
         public Task<int> RunUpdaterStreamingAsync(string arguments, Action<string>? onLine, CancellationToken ct = default) => Task.FromResult(0);
     }
 }

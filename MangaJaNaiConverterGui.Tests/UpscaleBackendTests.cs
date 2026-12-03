@@ -13,88 +13,131 @@ namespace MangaJaNaiConverterGui.Tests
     public class UpscaleBackendTests
     {
         [Theory]
-        [InlineData("Auto", false, new[] { "tensorrt", "directml" })]
-        [InlineData("TensorRT", false, new[] { "tensorrt" })]
-        [InlineData("TensorRT-RTX", false, new[] { "tensorrt-rtx", "tensorrt" })]
-        [InlineData("DirectML", false, new[] { "directml" })]
+        [InlineData("Auto", "Auto", false, new[] { "cuda", "directml" })]
+        [InlineData("CUDA", "Auto", false, new[] { "cuda" })]
+        [InlineData("CUDA", "TensorRT", false, new[] { "cuda" })]
+        [InlineData("CUDA", "TensorRT-RTX", false, new[] { "tensorrt-rtx", "cuda" })]
+        [InlineData("DirectML", "Auto", false, new[] { "directml" })]
         // A value from a newer version (or garbage) is Auto.
-        [InlineData("SomethingNew", false, new[] { "tensorrt", "directml" })]
-        [InlineData(null, false, new[] { "tensorrt", "directml" })]
-        // With the TensorRT-RTX component installed, Auto tries it first; explicit choices don't change.
-        [InlineData("Auto", true, new[] { "tensorrt-rtx", "tensorrt", "directml" })]
-        [InlineData(null, true, new[] { "tensorrt-rtx", "tensorrt", "directml" })]
-        [InlineData("TensorRT", true, new[] { "tensorrt" })]
-        [InlineData("TensorRT-RTX", true, new[] { "tensorrt-rtx", "tensorrt" })]
-        [InlineData("DirectML", true, new[] { "directml" })]
-        public void DeviceListQueries(string? choice, bool trtRtxInstalled, string[] backends) =>
-            Assert.Equal(backends, UpscaleBackends.DeviceQueryOrder(choice, trtRtxInstalled, windows: true));
+        [InlineData("SomethingNew", "Auto", false, new[] { "cuda", "directml" })]
+        [InlineData(null, null, false, new[] { "cuda", "directml" })]
+        // With the TensorRT-RTX component installed, its list comes after CUDA's (Auto), or first
+        // with it as the engine fallback; the TensorRT fallback doesn't ask it.
+        [InlineData("Auto", "Auto", true, new[] { "cuda", "tensorrt-rtx", "directml" })]
+        [InlineData("CUDA", "Auto", true, new[] { "cuda", "tensorrt-rtx" })]
+        [InlineData("CUDA", "TensorRT", true, new[] { "cuda" })]
+        [InlineData("CUDA", "TensorRT-RTX", true, new[] { "tensorrt-rtx", "cuda" })]
+        [InlineData("DirectML", "TensorRT-RTX", true, new[] { "directml" })]
+        // the backends saved before CUDA: CUDA (the fallback is the setting's own)
+        [InlineData("TensorRT", "Auto", false, new[] { "cuda" })]
+        [InlineData("TensorRT-RTX", "TensorRT-RTX", true, new[] { "tensorrt-rtx", "cuda" })]
+        public void DeviceListQueries(string? choice, string? fallback, bool trtRtxInstalled, string[] backends) =>
+            Assert.Equal(backends, UpscaleBackends.DeviceQueryOrder(choice, fallback, trtRtxInstalled, windows: true));
 
-        // Linux has TensorRT only: DirectML and TensorRT-RTX (from a copied settings file) are Auto,
-        // which is TensorRT.
+        // Linux has CUDA (on TensorRT) only: DirectML (from a copied settings file) is Auto, which is
+        // CUDA, and the TensorRT-RTX fallback is Auto.
         [Theory]
-        [InlineData("Auto")]
-        [InlineData("TensorRT")]
-        [InlineData("TensorRT-RTX")]
-        [InlineData("DirectML")]
-        [InlineData(null)]
-        public void LinuxDeviceListQueries(string? choice)
+        [InlineData("Auto", "Auto")]
+        [InlineData("CUDA", "CUDA")]
+        [InlineData("TensorRT", "CUDA")]
+        [InlineData("TensorRT-RTX", "CUDA")]
+        [InlineData("DirectML", "Auto")]
+        [InlineData(null, "Auto")]
+        public void LinuxDeviceListQueries(string? choice, string normalized)
         {
-            Assert.Equal(["tensorrt"], UpscaleBackends.DeviceQueryOrder(choice, trtRtxInstalled: false, windows: false));
-            Assert.Equal(choice == "TensorRT" ? "TensorRT" : "Auto", UpscaleBackends.Normalize(choice, windows: false));
+            Assert.Equal(["cuda"], UpscaleBackends.DeviceQueryOrder(choice, "TensorRT-RTX", trtRtxInstalled: false, windows: false));
+            Assert.Equal(normalized, UpscaleBackends.Normalize(choice, windows: false));
+            Assert.Equal("Auto", UpscaleBackends.NormalizeFallback("TensorRT-RTX", windows: false));
+            Assert.Equal("cuda", UpscaleBackends.CudaCliName("TensorRT", windows: false));
         }
 
-        [Theory(Skip = WindowsOnly.Reason, SkipType = typeof(WindowsOnly), SkipUnless = nameof(WindowsOnly.OnWindows))]
-        [InlineData("Auto", "tensorrt-rtx", "tensorrt-rtx")]
-        [InlineData("Auto", "tensorrt", "tensorrt")]
-        [InlineData("Auto", "directml", "directml")]
-        [InlineData("TensorRT", "tensorrt", "tensorrt")]
-        [InlineData("DirectML", "directml", "directml")]
-        [InlineData("TensorRT-RTX", "tensorrt-rtx", "tensorrt-rtx")]
-        // TensorRT-RTX listed nothing, so the devices came from TensorRT: still a TensorRT-RTX upscale
-        // (the CLI falls back to TensorRT itself).
-        [InlineData("TensorRT-RTX", "tensorrt", "tensorrt-rtx")]
-        // No device found at all: the CLI picks.
-        [InlineData("TensorRT-RTX", null, "auto")]
-        [InlineData("TensorRT", null, "auto")]
-        [InlineData("SomethingNew", "tensorrt", "tensorrt")]
-        public void UpscaleBackend(string choice, string? listedBy, string cli) =>
-            Assert.Equal(cli, UpscaleBackends.UpscaleBackend(choice, listedBy));
+        // CUDA under any of its names, any case.
+        [Theory]
+        [InlineData("CUDA", "CUDA")]
+        [InlineData("cuda", "CUDA")]
+        [InlineData("cuda-native", "CUDA")]
+        [InlineData("TensorRT", "CUDA")]
+        [InlineData("tensorrt", "CUDA")]
+        [InlineData("TensorRT-RTX", "CUDA")]
+        [InlineData("directml", "DirectML")]
+        [InlineData("Auto", "Auto")]
+        [InlineData("Vulkan", "Auto")]
+        public void BackendNames(string saved, string normalized) =>
+            Assert.Equal(normalized, UpscaleBackends.Normalize(saved, windows: true));
+
+        // A saved TensorRT or TensorRT-RTX backend is CUDA with that engine fallback.
+        [Theory]
+        [InlineData("TensorRT", "CUDA", "TensorRT")]
+        [InlineData("tensorrt", "CUDA", "TensorRT")]
+        [InlineData("TensorRT-RTX", "CUDA", "TensorRT-RTX")]
+        [InlineData("CUDA", "CUDA", null)]
+        [InlineData("Auto", "Auto", null)]
+        [InlineData("DirectML", "DirectML", null)]
+        [InlineData("Vulkan", "Vulkan", null)] // a newer version's: kept as it is
+        public void SavedBackendsMigrate(string saved, string backend, string? fallback) =>
+            Assert.Equal((backend, fallback), UpscaleBackends.Migrate(saved));
 
         [Theory]
-        [InlineData("tensorrt", "TensorRT")]
-        [InlineData("tensorrt-rtx", "TensorRT-RTX")]
+        [InlineData("Auto", "Auto", "cuda", "cuda")]
+        [InlineData("Auto", "TensorRT", "cuda", "cuda")] // Auto uses Auto's engines
+        [InlineData("Auto", "Auto", "tensorrt-rtx", "cuda")]
+        [InlineData("Auto", "Auto", "directml", "directml")]
+        [InlineData("CUDA", "Auto", "cuda", "cuda")]
+        [InlineData("CUDA", "TensorRT", "cuda", "tensorrt")]
+        [InlineData("CUDA", "TensorRT-RTX", "tensorrt-rtx", "tensorrt-rtx")]
+        // TensorRT-RTX listed nothing, so the devices came from CUDA's list: still TensorRT-RTX (the
+        // CLI falls back to TensorRT itself).
+        [InlineData("CUDA", "TensorRT-RTX", "cuda", "tensorrt-rtx")]
+        [InlineData("TensorRT-RTX", "TensorRT-RTX", "cuda", "tensorrt-rtx")]
+        [InlineData("DirectML", "Auto", "directml", "directml")]
+        // No device found at all: the CLI picks.
+        [InlineData("CUDA", "TensorRT-RTX", null, "auto")]
+        [InlineData("CUDA", "Auto", null, "auto")]
+        [InlineData("SomethingNew", "Auto", "cuda", "cuda")]
+        public void UpscaleBackend(string choice, string fallback, string? listedBy, string cli) =>
+            Assert.Equal(cli, UpscaleBackends.UpscaleBackend(choice, fallback, listedBy, windows: true));
+
+        // The run itself: Auto on CUDA devices runs as auto on Windows, so the CLI can take a model
+        // the built-in kernels can't run to DirectML; everything else as UpscaleBackend.
+        [Theory]
+        [InlineData("Auto", "cuda", true, "auto")]
+        [InlineData("Auto", "tensorrt-rtx", true, "auto")]
+        [InlineData("Auto", "directml", true, "directml")]
+        [InlineData("Auto", "cuda", false, "cuda")]
+        [InlineData("CUDA", "cuda", true, "cuda")]
+        [InlineData("DirectML", "directml", true, "directml")]
+        [InlineData("Auto", null, true, "auto")]
+        public void RunBackend(string choice, string? listedBy, bool windows, string cli) =>
+            Assert.Equal(cli, UpscaleBackends.RunBackend(choice, "Auto", listedBy, windows));
+
+        [Theory]
+        [InlineData("cuda", "CUDA")]
+        [InlineData("tensorrt", "CUDA")]
+        [InlineData("tensorrt-rtx", "CUDA")]
         [InlineData("directml", "DirectML")]
+        [InlineData("auto", "Auto")]
         public void DisplayNames(string cli, string name) =>
             Assert.Equal(name, UpscaleBackends.DisplayName(cli));
 
-        [Fact]
-        public void OtherBackendsNeedNoTensorRtRtxComponents()
-        {
-            Assert.Null(UpscaleBackends.MissingComponentsMessage("Auto", false, false));
-            Assert.Null(UpscaleBackends.MissingComponentsMessage("TensorRT", false, false));
-            Assert.Null(UpscaleBackends.MissingComponentsMessage("DirectML", false, false));
-            Assert.Null(UpscaleBackends.MissingComponentsMessage("TensorRT-RTX", true, true));
-        }
+        [Theory]
+        [InlineData("cuda", "Using CUDA.")]
+        [InlineData("tensorrt", "Using CUDA, with TensorRT engines for the models the built-in CUDA kernels can't run.")]
+        [InlineData("tensorrt-rtx", "Using CUDA, with TensorRT-RTX engines for the models the built-in CUDA kernels can't run. If TensorRT-RTX can't run on this GPU, TensorRT is used instead.")]
+        [InlineData("directml", "Using DirectML.")]
+        public void UsingTexts(string cli, string text) =>
+            Assert.Equal(text, UpscaleBackends.UsingText(cli));
 
+        // Only the TensorRT-RTX engine fallback needs a component of its own (not TensorRT's runtime).
         [Fact(Skip = WindowsOnly.Reason, SkipType = typeof(WindowsOnly), SkipUnless = nameof(WindowsOnly.OnWindows))]
-        public void MissingTensorRtRtxNamesTheComponentToInstall()
+        public void OnlyTheTensorRtRtxFallbackNeedsItsComponent()
         {
-            var message = UpscaleBackends.MissingComponentsMessage("TensorRT-RTX", false, true);
-            Assert.Equal("TensorRT-RTX needs the \"TensorRT-RTX\" component. Install it in App Settings > Components, or choose another backend.", message);
-        }
-
-        [Fact(Skip = WindowsOnly.Reason, SkipType = typeof(WindowsOnly), SkipUnless = nameof(WindowsOnly.OnWindows))]
-        public void MissingTensorRtRuntimeNamesTheComponentToInstall()
-        {
-            var message = UpscaleBackends.MissingComponentsMessage("TensorRT-RTX", true, false);
-            Assert.Equal("TensorRT-RTX needs the \"TensorRT runtime\" component. Install it in App Settings > Components, or choose another backend.", message);
-        }
-
-        [Fact(Skip = WindowsOnly.Reason, SkipType = typeof(WindowsOnly), SkipUnless = nameof(WindowsOnly.OnWindows))]
-        public void MissingBothNamesBoth()
-        {
-            var message = UpscaleBackends.MissingComponentsMessage("TensorRT-RTX", false, false);
-            Assert.Equal("TensorRT-RTX needs the \"TensorRT-RTX\" and \"TensorRT runtime\" components. Install them in App Settings > Components, or choose another backend.", message);
+            Assert.Null(UpscaleBackends.MissingComponentsMessage("Auto", "TensorRT-RTX", false));
+            Assert.Null(UpscaleBackends.MissingComponentsMessage("CUDA", "Auto", false));
+            Assert.Null(UpscaleBackends.MissingComponentsMessage("CUDA", "TensorRT", false));
+            Assert.Null(UpscaleBackends.MissingComponentsMessage("DirectML", "TensorRT-RTX", false));
+            Assert.Null(UpscaleBackends.MissingComponentsMessage("CUDA", "TensorRT-RTX", true));
+            Assert.Equal("The TensorRT-RTX engine fallback needs the \"TensorRT-RTX\" component. Install it in App Settings > Components, or choose another engine fallback.",
+                UpscaleBackends.MissingComponentsMessage("CUDA", "TensorRT-RTX", false));
         }
 
         // The names the messages use are the component manager's titles.
@@ -102,7 +145,18 @@ namespace MangaJaNaiConverterGui.Tests
         public void MessageNamesMatchComponentTitles()
         {
             Assert.Equal("TensorRT-RTX", new ComponentItem("trt-rtx", 0, false, false).Title);
-            Assert.Equal("TensorRT runtime", new ComponentItem("trt-runtime", 0, false, false).Title);
+            Assert.Equal("TensorRT engines", new ComponentItem("trt-runtime", 0, false, false).Title);
+        }
+
+        // A TensorRT pack the user turned down says so; TensorRT's text says whether it's needed.
+        [Fact]
+        public void ADeclinedTensorRtPackIsNotSelected()
+        {
+            Assert.Equal("not selected", new ComponentItem("trt-runtime", 0, false, true, declined: true).StateText);
+            Assert.Equal("recommended", new ComponentItem("trt-runtime", 0, false, true).StateText);
+            Assert.Equal("installed", new ComponentItem("trt-runtime", 0, true, true, declined: true).StateText);
+            Assert.StartsWith("Required for", new ComponentItem("trt-runtime", 0, false, true, tensorRtRequired: true).Description);
+            Assert.StartsWith("Recommended.", new ComponentItem("trt-runtime", 0, false, true).Description);
         }
 
         // trt-rtx is listed on any NVIDIA machine (recommended or not), so it can be installed anywhere.
@@ -161,12 +215,11 @@ namespace MangaJaNaiConverterGui.Tests
 
         // App Settings' setup check: only with DirectML chosen while an NVIDIA GPU is usable.
         [Theory(Skip = WindowsOnly.Reason, SkipType = typeof(WindowsOnly), SkipUnless = nameof(WindowsOnly.OnWindows))]
-        [InlineData("DirectML", "tensorrt-rtx", "164787", "TensorRT-RTX is much faster on NVIDIA GeForce RTX 3060.")]
-        [InlineData("DirectML", "tensorrt-rtx", "999", "TensorRT-RTX is much faster on NVIDIA GeForce RTX 4090.")]
-        [InlineData("DirectML", "tensorrt", null, "TensorRT is much faster on NVIDIA GeForce RTX 4090.")]
-        [InlineData("Auto", "tensorrt-rtx", "112600", null)]
-        [InlineData("TensorRT", "tensorrt", "112600", null)]
-        [InlineData("TensorRT-RTX", "tensorrt-rtx", "112600", null)]
+        [InlineData("DirectML", "cuda", "164787", "CUDA is much faster on NVIDIA GeForce RTX 3060.")]
+        [InlineData("DirectML", "tensorrt-rtx", "999", "CUDA is much faster on NVIDIA GeForce RTX 4090.")]
+        [InlineData("DirectML", "cuda", null, "CUDA is much faster on NVIDIA GeForce RTX 4090.")]
+        [InlineData("Auto", "cuda", "112600", null)]
+        [InlineData("CUDA", "cuda", "112600", null)]
         [InlineData("DirectML", "directml", "112600", null)]
         [InlineData("DirectML", null, "112600", null)]
         public void FasterBackendHint(string choice, string? nvidiaBackend, string? selected, string? hint) =>
@@ -175,32 +228,46 @@ namespace MangaJaNaiConverterGui.Tests
         [Fact]
         public void NoHintWithoutAnNvidiaGpu()
         {
-            Assert.Null(UpscaleBackends.FasterBackendHint("DirectML", [], "tensorrt", null));
-            Assert.Null(UpscaleBackends.FasterBackendHint("DirectML", null, "tensorrt", null));
+            Assert.Null(UpscaleBackends.FasterBackendHint("DirectML", [], "cuda", null));
+            Assert.Null(UpscaleBackends.FasterBackendHint("DirectML", null, "cuda", null));
         }
 
         [Theory(Skip = WindowsOnly.Reason, SkipType = typeof(WindowsOnly), SkipUnless = nameof(WindowsOnly.OnWindows))]
-        [InlineData("Auto", true, false, false, false)]
-        [InlineData("TensorRT", false, true, false, false)]
-        [InlineData("TensorRT-RTX", false, false, true, false)]
-        [InlineData("DirectML", false, false, false, true)]
+        [InlineData("Auto", true, false, false)]
+        [InlineData("CUDA", false, true, false)]
+        [InlineData("TensorRT", false, true, false)]
+        [InlineData("TensorRT-RTX", false, true, false)]
+        [InlineData("DirectML", false, false, true)]
         // An older version reading a value it doesn't know shows Auto.
-        [InlineData("SomethingNew", true, false, false, false)]
-        public void ToggleButtons(string saved, bool auto, bool trt, bool rtx, bool dml)
+        [InlineData("SomethingNew", true, false, false)]
+        public void ToggleButtons(string saved, bool auto, bool cuda, bool dml)
         {
             var vm = new MainWindowViewModel { UpscaleBackend = saved };
-            Assert.Equal(new[] { auto, trt, rtx, dml },
-                new[] { vm.AutoBackendSelected, vm.TensorRtBackendSelected, vm.TensorRtRtxBackendSelected, vm.DirectMlBackendSelected });
+            Assert.Equal(new[] { auto, cuda, dml }, new[] { vm.AutoBackendSelected, vm.CudaBackendSelected, vm.DirectMlBackendSelected });
+            // the Engine fallback row is CUDA's
+            Assert.Equal(cuda, vm.ShowEngineFallback);
         }
 
-        // The choice is saved as a plain string: "TensorRT-RTX" loads as itself, and the values saved
-        // before it existed load unchanged.
+        [Theory(Skip = WindowsOnly.Reason, SkipType = typeof(WindowsOnly), SkipUnless = nameof(WindowsOnly.OnWindows))]
+        [InlineData("TensorRT", false, true, false)]
+        [InlineData("TensorRT-RTX", false, false, true)]
+        [InlineData("CUDA", true, false, false)]
+        public void TheEngineFallbackFollowsTheSavedBackend(string saved, bool auto, bool trt, bool rtx)
+        {
+            var vm = new MainWindowViewModel { UpscaleBackend = saved };
+            Assert.Equal(new[] { auto, trt, rtx }, new[] { vm.FallbackAutoSelected, vm.FallbackTensorRtSelected, vm.FallbackTensorRtRtxSelected });
+        }
+
+        // The choice is saved as a plain string. The backends saved before CUDA load as CUDA with that
+        // engine fallback, and are saved as CUDA; the others load unchanged.
         [Theory]
-        [InlineData("TensorRT-RTX")]
-        [InlineData("TensorRT")]
-        [InlineData("DirectML")]
-        [InlineData("Auto")]
-        public void TheSavedChoiceLoads(string choice)
+        [InlineData("TensorRT-RTX", "CUDA", "TensorRT-RTX")]
+        [InlineData("TensorRT", "CUDA", "TensorRT")]
+        [InlineData("CUDA", "CUDA", "Auto")]
+        [InlineData("DirectML", "DirectML", "Auto")]
+        [InlineData("Auto", "Auto", "Auto")]
+        [InlineData("Vulkan", "Vulkan", "Auto")]
+        public void TheSavedChoiceLoads(string choice, string backend, string fallback)
         {
             var saved = JObject.Parse(File.ReadAllText(NewtonsoftJsonSuspensionDriver.DefaultStatePath));
             saved["UpscaleBackend"] = choice;
@@ -208,8 +275,37 @@ namespace MangaJaNaiConverterGui.Tests
             var state = Assert.IsType<MainWindowViewModel>(
                 JsonConvert.DeserializeObject<object>(saved.ToString(), NewtonsoftJsonSuspensionDriver.Settings));
 
-            Assert.Equal(choice, state.UpscaleBackend);
+            Assert.Equal(backend, state.UpscaleBackend);
+            Assert.Equal(fallback, state.CudaFallback);
+
+            // saved as it loaded (a view model with a backend service, as the app saves it)
+            var vm = new MainWindowViewModel(new FakeBackendService([])) { UpscaleBackend = choice };
+            var resaved = JObject.Parse(JsonConvert.SerializeObject(vm, NewtonsoftJsonSuspensionDriver.Settings));
+            Assert.Equal(backend, (string?)resaved["UpscaleBackend"]);
+            Assert.Equal(fallback, (string?)resaved["CudaFallback"]);
         }
+
+        // A state saved with both (this version) loads as saved, whichever comes first.
+        [Fact]
+        public void ASavedEngineFallbackLoads()
+        {
+            var saved = JObject.Parse(File.ReadAllText(NewtonsoftJsonSuspensionDriver.DefaultStatePath));
+            saved["CudaFallback"] = "TensorRT-RTX";
+            saved["UpscaleBackend"] = "CUDA";
+            var state = Assert.IsType<MainWindowViewModel>(
+                JsonConvert.DeserializeObject<object>(saved.ToString(), NewtonsoftJsonSuspensionDriver.Settings));
+            Assert.Equal(("CUDA", "TensorRT-RTX"), (state.UpscaleBackend, state.CudaFallback));
+        }
+
+        // The status bar's warning for the CLI's BACKEND_FALLBACK lines (the full line is its tooltip).
+        [Theory]
+        [InlineData("TensorRT-RTX failed (aji_trtrtx.dll: not found); using TensorRT instead", "TensorRT-RTX failed; using TensorRT")]
+        [InlineData("TensorRT-RTX failed for 4x_Model_fp32 (build failed (no fp32 GEMM)); using TensorRT for it", "TensorRT-RTX failed for 4x_Model_fp32; using TensorRT")]
+        [InlineData("CUDA failed for 4x_Model_fp16 (the native kernels can't run this model (op X); this build has no TensorRT); using DirectML for it", "CUDA failed for 4x_Model_fp16; using DirectML")]
+        [InlineData("NVIDIA GeForce RTX 2080 (compute 7.5) needs the TensorRT component (install it from Components); the built-in CUDA kernels need compute 8.0+; using DirectML instead", "CUDA needs TensorRT here; using DirectML")]
+        [InlineData("something new", "something new")]
+        public void BackendFallbackSummaries(string line, string summary) =>
+            Assert.Equal(summary, UpscaleBackends.BackendFallbackSummary(line));
 
         // Native kernels off runs the backend with AJI_NATIVE=off; on leaves the environment alone.
         [Fact]

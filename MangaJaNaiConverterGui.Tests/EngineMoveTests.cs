@@ -25,6 +25,7 @@ namespace MangaJaNaiConverterGui.Tests
         public bool IsBackendInstalled => true;
         public bool IsTensorRtRtxInstalled => false;
         public bool IsTensorRtRuntimeInstalled => false;
+        public bool IsCudaNativeAvailable => false;
         public string UserModelsDirectory => state;
         public IReadOnlyList<string> StoreModelsDirectories => [];
         public string BundledModelsDirectory => state;

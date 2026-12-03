@@ -113,7 +113,7 @@ namespace MangaJaNaiConverterGui.Tests
 
             // The device list arrives: the variant rule runs.
             vm.UpscaleBackend = UpscaleBackends.Auto;
-            vm.UseDeviceList(UpscaleBackends.CliTensorRtRtx, [Rtx5090]);
+            vm.UseDeviceList(UpscaleBackends.CliCuda, [Rtx5090]);
             Dispatcher.UIThread.RunJobs();
 
             Assert.Equal(MangaFp16, chains[0].ModelFilePath);

@@ -74,12 +74,18 @@ namespace MangaJaNaiConverterGui.Services
         public bool IsTensorRtRtxInstalled => UpscaleBackends.TensorRtRtxAvailable && File.Exists(Path.Combine(InferenceDirectory, "aji_trtrtx.dll")) &&
             (RuntimePack("trtrtx") is string rtx ? HasFile(rtx, "tensorrt_rtx_*.dll") : HasFile(InferenceDirectory, "tensorrt_rtx_*.dll"));
 
-        // trtexec and cudart ship only in trt-runtime: TensorRT builds with the one, and both
-        // TensorRT backends link the other. In the shared pack store, or in the inference folder.
+        // The trt-runtime component: TensorRT's library (nvinfer, what libaji's TensorRT backend
+        // loads) or trtexec (what TensorRT builds with), in the shared pack store or in the inference
+        // folder. CUDA's runtime isn't asked for: TensorRT-RTX ships its own, and the built-in CUDA
+        // kernels need only the NVIDIA driver.
         public bool IsTensorRtRuntimeInstalled => RuntimeFolderHasTrt(RuntimePack("trt") ?? InferenceDirectory);
 
-        private static bool RuntimeFolderHasTrt(string dir) => File.Exists(Path.Combine(dir, Exe("trtexec"))) &&
-            HasFile(dir, OperatingSystem.IsWindows() ? "cudart64_*.dll" : "libcudart.so*");
+        private static bool RuntimeFolderHasTrt(string dir) => File.Exists(Path.Combine(dir, Exe("trtexec"))) ||
+            HasFile(dir, OperatingSystem.IsWindows() ? "nvinfer_??.dll" : "libnvinfer.so.*");
+
+        // libaji's built-in CUDA kernels (aji_cuda.dll / libaji_cuda.so beside libaji): with them, CUDA
+        // runs without TensorRT on RTX 30 series and newer GPUs.
+        public bool IsCudaNativeAvailable => File.Exists(Path.Combine(InferenceDirectory, OperatingSystem.IsWindows() ? "aji_cuda.dll" : "libaji_cuda.so"));
 
         // inference/aji-runtime.json, which the updater has the pack store write beside libaji: the
         // pack folders libaji loads TensorRT / TensorRT-RTX from, and the model pack folders. AJI_RUNTIME_JSON
