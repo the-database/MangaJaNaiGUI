@@ -30,8 +30,8 @@ on:
 #                                                         first launch
 #   - manifest-linux-x64.json
 #   - (until 2.2.0) component-*-linux-x64.7z + packs-linux-x64.json
-# Both legs upload hundreds of MB with one token and can trip GitHub's upload rate limit; dispatch
-# windows_only=true, wait, then linux_only=true to release them one after the other.
+# Dispatch once: both legs run in parallel into the same draft. If one fails on GitHub's upload rate
+# limit, re-dispatch only that leg (windows_only / linux_only).
 # MangaJaNaiUpdater only sees published releases (releases/latest skips drafts), so installed apps
 # update once the draft is published.
 jobs:
