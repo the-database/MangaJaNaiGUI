@@ -100,7 +100,7 @@ const string AjiSha256Win      = "c309752a1943ef7b582f665f3a48cf74aaa67d8fc22d84
 const string AjiTrtRtxSha256Win = "7e0c21920a9788e2cfa4bc114f5d7115ecffa6e8fe8274fdcdda6d6e6799e6c3";
 // aji_trtrtx.dll alone (store builds): the same release's aji-trtrtx-backend-windows-x64.zip.
 const string AjiTrtRtxBackendSha256Win = "7abe3b211188a3b3e5d0a57e5a72fe34d0c690ed33401ef799feaefbebeea270";
-// Linux: libaji.so + libaji_trt.so (TensorRT only).
+// Linux: libaji.so + libaji_trt.so + libaji_cuda.so (the native CUDA kernels without TensorRT).
 const string AjiSha256Linux    = "5245238c42a2d5b97cf74c4262cdc8b2a76bbc7dd65536cb3352918eb23fab91";
 // The shared runtime packs every libaji app pins (animejanai-inference runtime-<n>): TensorRT, the
 // per-GPU builder packs, TensorRT-RTX's runtime and the default models, installed once per user into
@@ -451,7 +451,7 @@ async Task InstallAji()
     var localZip = Environment.GetEnvironmentVariable("AJI_LOCAL_ZIP");
     if (!plat.IsWindows)
     {
-        // libaji.so + libaji_trt.so; the test tools in the tarball aren't used by the image backend.
+        // libaji.so, libaji_trt.so and libaji_cuda.so; the test tools in the tarball aren't used by the image backend.
         string dir;
         if (!string.IsNullOrEmpty(localDir))
         {
@@ -463,7 +463,7 @@ async Task InstallAji()
             dir = Path.Combine(workDirectory, "aji");
             await ExtractTarZst(await DownloadAjiAsset("aji-linux-x64.tar.zst", AjiSha256Linux), dir);
         }
-        foreach (var f in Directory.GetFiles(dir).Where(f => Path.GetFileName(f) is "libaji.so" or "libaji_trt.so" ||
+        foreach (var f in Directory.GetFiles(dir).Where(f => Path.GetFileName(f) is "libaji.so" or "libaji_trt.so" or "libaji_cuda.so" ||
                                                              Path.GetFileName(f).Contains("LICENSE", StringComparison.OrdinalIgnoreCase)))
         {
             File.Copy(f, Path.Combine(inferencePath, Path.GetFileName(f)), true);
@@ -878,8 +878,8 @@ void WriteThirdPartyNotices()
                   "shipped alongside it as DirectML_LICENSE.txt (use on Windows and Xbox only).\n\n" +
                   "Microsoft Visual C++ runtime (msvcp140*.dll, vcruntime140*.dll, concrt140.dll),\n" +
                   "(c) Microsoft Corporation, redistributed under the Visual Studio redistributable terms.\n\n" +
-                  "aji.dll / aji_trt.dll / aji_dml.dll / aji_trtrtx.dll:\n"
-                : "libaji.so / libaji_trt.so:\n") +
+                  "aji.dll / aji_trt.dll / aji_cuda.dll / aji_dml.dll / aji_trtrtx.dll:\n"
+                : "libaji.so / libaji_trt.so / libaji_cuda.so:\n") +
             "https://github.com/the-database/animejanai-inference\n\n" +
             "aji-runtime" + (plat.IsWindows ? ".exe" : "") + " (the shared pack store's tool):\n" +
             "https://github.com/the-database/aji-runtime\n\n" +
@@ -900,7 +900,7 @@ void WriteThirdPartyNotices()
             "These files are obtained from NVIDIA's TensorRT and CUDA Linux packages,\n" +
             "redistributed under the same terms. NVIDIA's own acknowledgements\n" +
             "accompany them as TensorRT_Acknowledgements.txt.\n\n" +
-            "libaji.so / libaji_trt.so:\n" +
+            "libaji.so / libaji_trt.so / libaji_cuda.so:\n" +
             "https://github.com/the-database/animejanai-inference\n\n" +
             "mangajanai_upscale (MangaJaNaiCLI, built on yosh-image):\n" +
             "https://github.com/the-database/MangaJaNaiCLI\n");
@@ -929,7 +929,7 @@ void WriteThirdPartyNotices()
         "NVIDIA TensorRT for RTX Software License Agreement. Its notice and NVIDIA's acknowledgements\n" +
         "of the third-party software it includes ship with it as TensorRT-RTX-NOTICE.txt and\n" +
         "TensorRT-RTX-Acknowledgements.txt.\n\n" +
-        "aji.dll / aji_trt.dll / aji_dml.dll / aji_trtrtx.dll:\n" +
+        "aji.dll / aji_trt.dll / aji_cuda.dll / aji_dml.dll / aji_trtrtx.dll:\n" +
         "https://github.com/the-database/animejanai-inference\n\n" +
         "mangajanai_upscale.exe (MangaJaNaiCLI, built on yosh-image):\n" +
         "https://github.com/the-database/MangaJaNaiCLI\n";
