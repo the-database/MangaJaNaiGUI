@@ -16,6 +16,8 @@
   <ItemGroup>
     <!-- Which NVIDIA GPUs TensorRT runs on: the app's rule, shared. -->
     <Compile Include="..\MangaJaNaiConverterGui\Services\GpuSupport.cs" Link="GpuSupport.cs" />
+    <!-- components.json and the TensorRT choice (the tensorrt alias and the declined mark) -->
+    <Compile Include="..\MangaJaNaiConverterGui\Services\ComponentChoices.cs" Link="ComponentChoices.cs" />
   </ItemGroup>
 
 </Project>
