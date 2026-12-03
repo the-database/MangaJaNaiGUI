@@ -2,29 +2,29 @@
 [![Discord](https://img.shields.io/discord/1121653618173546546?label=Discord&logo=Discord&logoColor=white)](https://discord.gg/EeFfZUBvxj)
 
 ## Overview
-Formerly MangaJaNaiConverterGui. This project provides a Windows and Linux GUI for upscaling manga images and archives with ONNX models, running on TensorRT-RTX, TensorRT or DirectML (TensorRT on Linux) through [animejanai-inference](https://github.com/the-database/animejanai-inference). It includes a set of models optimized for upscaling manga with Japanese and English text, but many other models are also supported. It also utilizes linear light downscaling to minimize halftone artifacts when downscaling. 
+Formerly MangaJaNaiConverterGui. This project provides a Windows and Linux GUI for upscaling manga images and archives with ONNX models, running on CUDA or DirectML (CUDA on Linux) through [animejanai-inference](https://github.com/the-database/animejanai-inference). It includes a set of models optimized for upscaling manga with Japanese and English text, but many other models are also supported. It also utilizes linear light downscaling to minimize halftone artifacts when downscaling. 
 
 ![image](https://github.com/the-database/MangaJaNaiConverterGui/assets/25811902/89095677-5b1f-46c9-9a1d-3d9df80cefe8)
 
 
 ## Instructions
-Download and run `MangaJaNaiGUI-Setup-<version>.exe` from the [latest release](https://github.com/the-database/MangaJaNaiGUI/releases/latest). It installs for your user only, so no administrator rights are needed. Setup downloads the upscaling components for your GPU and the default models. Then select your input file or folder, choose your upscale settings, and click Upscale.
+Download and run `MangaJaNaiGUI-Setup-<version>.exe` from the [latest release](https://github.com/the-database/MangaJaNaiGUI/releases/latest). It installs for your user only, so no administrator rights are needed. Setup downloads the upscaling components for your GPU and the default models. TensorRT is optional on GeForce RTX 30 series and newer: you can unselect it in setup, or add or remove it later in App Settings > Components. Then select your input file or folder, choose your upscale settings, and click Upscale.
 
 With **Auto Update** on (App Settings), updates download in the background and install when you close the app.
 
 The portable zip (`MangaJaNaiGUI-full-package-<version>.zip`) keeps the TensorRT runtime and the models inside its own folder, so you can move the folder or copy it to another PC and it keeps working. The installed version keeps them in a folder shared with the other JaNai apps. You can change where they go in App Settings > Storage.
 
 ### Linux
-Download either the AppImage or the `linux-x64.tar.gz` from the [latest release](https://github.com/the-database/MangaJaNaiGUI/releases/latest). An NVIDIA GPU and driver are required; Linux runs the TensorRT backend only.
-- **Tarball**: extract it anywhere and run `./install.sh` from inside the extracted folder. This adds a menu entry and installs the components for your GPU. The folder stays in place and updates itself in-app.
-- **AppImage**: make it executable and run it. Run it once with `--install` to add a menu entry. The TensorRT kernels for your GPU download on first launch into `~/.local/share/MangaJaNaiGUI`.
+Download either the AppImage or the `linux-x64.tar.gz` from the [latest release](https://github.com/the-database/MangaJaNaiGUI/releases/latest). An NVIDIA GPU and driver are required; Linux runs the CUDA backend only.
+- **Tarball**: extract it anywhere and run `./install.sh` from inside the extracted folder (`./install.sh --no-tensorrt` to leave TensorRT out on RTX 30 series and newer). This adds a menu entry and installs the components for your GPU. The folder stays in place and updates itself in-app.
+- **AppImage**: make it executable and run it. Run it once with `--install` to add a menu entry. The components for your GPU download on first launch into `~/.local/share/MangaJaNaiGUI`. Run it with `--no-tensorrt` to leave TensorRT out (RTX 30 series and newer), or `--tensorrt` to bring it back.
 
 Settings, your models and TensorRT engines are kept in `~/.config/MangaJaNaiConverterGui`.
 
 ### Requirements
-- An NVIDIA RTX GPU for the **TensorRT-RTX** and **TensorRT** backends (fastest), or any DirectX 12 GPU (NVIDIA, AMD, Intel) for the **DirectML** backend. Choose one in App Settings; **Auto** picks TensorRT-RTX when its component is installed, else TensorRT when it can run, else DirectML.
-- TensorRT builds an engine for each model and tile size the first time it is used, which takes a few minutes. Later upscales reuse it.
-- **TensorRT-RTX** builds its engines in seconds instead, and upscales faster. Setup installs it on GeForce RTX 20 / GTX 16 series and newer GPUs (on other NVIDIA GPUs you can add it in App Settings > Components). Its output is equivalent to TensorRT's but not bit-identical, and it falls back to TensorRT when it can't start or can't build a model's engine, with a warning in the status bar.
+- An NVIDIA GeForce RTX 20 / GTX 16 series or newer GPU for the **CUDA** backend (fastest), or any DirectX 12 GPU (NVIDIA, AMD, Intel) for the **DirectML** backend. Choose one in App Settings; **Auto** picks CUDA when it can run, else DirectML.
+- CUDA runs most models on built-in CUDA kernels, with no engine to build. Models those can't run use TensorRT engines (the **Engine fallback** setting: Auto, TensorRT or TensorRT-RTX). On RTX 30 series and newer, TensorRT is optional: without it, those models run on DirectML under Auto, and fail under CUDA. RTX 20 / GTX 16 series GPUs need TensorRT for CUDA.
+- TensorRT builds an engine for each model and tile size the first time it is used, which takes a few minutes. Later upscales reuse it. **TensorRT-RTX** builds its engines in seconds instead. Its output is equivalent to TensorRT's but not bit-identical, and it falls back to TensorRT when it can't start or can't build a model's engine, with a warning in the status bar.
 - There's no CPU backend.
 
 Keep your NVIDIA drivers up to date.
