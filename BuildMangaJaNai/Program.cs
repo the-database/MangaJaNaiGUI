@@ -143,14 +143,14 @@ const string CliRepo           = "the-database/MangaJaNaiCLI";
 // chaiNNer's alpha denoise, and folders also take tif/tiff/jxl images and 7z/cb7 archives. v0.1.4 added
 // --model-info and HINT lines, compute_capability in --list-devices, and runs exactly the model file
 // it is given. v0.1.2 added --backend tensorrt-rtx and BACKEND_FALLBACK lines.
-const string CliVersion        = "v0.9.6";
+const string CliVersion        = "v0.10.0";
 const string CliAsset          = "mangajanai-cli-windows-x64.zip";
-const string CliSha256         = "45f189dd445cfe074cd2b5750c2a70d0b8f42537546daa87252b55764e7a26cc";
+const string CliSha256         = "5ef06245ca2ac7ce1e404110f42a83b2eb8f2334ab30fe50d3321cc9dd31ef57";
 // Linux: the release's mangajanai-linux-x64.tar.zst. Its `mangajanai` is the same program as
 // mangajanai_upscale (one binary under two names, the GUI's --settings interface included), so it ships
 // as inference/mangajanai_upscale. The libaji it carries is left out: InstallAji supplies the same one.
 const string CliAssetLinux     = "mangajanai-linux-x64.tar.zst";
-const string CliSha256Linux    = "8b3999c253078ac3f6546867929f7e74347fc3b94c709e864239b57424cbf4a6";
+const string CliSha256Linux    = "f37840932c2a36bf464099a31ee8658108bbb92d1131433b11f792474c7a54e6";
 
 // The default ONNX models, published as archives on each model's MangaJaNai release, one archive per
 // component pack. Every file is named <checkpoint>_<precision of the ONNX itself> (fp16, bf16 or fp32),
