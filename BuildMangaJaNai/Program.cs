@@ -92,16 +92,16 @@ var trtDebSha256 = new Dictionary<string, string>
 // v0.31.0 runs SPAN and Compact models on the native kernels too.
 // Releases of libaji and MangaJaNaiCLI open the PRs that move these pins and their SHA-256s
 // (.github/workflows/bump-pins.yml, scripts/bump_pins.py libaji|mangajanai-cli <tag>).
-const string AjiVersion        = "v0.35.0";
-const string AjiSha256Win      = "c309752a1943ef7b582f665f3a48cf74aaa67d8fc22d844f03bc72cc452f8a92";
+const string AjiVersion        = "v0.35.1";
+const string AjiSha256Win      = "e113f45eb0d651941aa2c949f06954613dcc0a948227951467b9d54a8d47fed7";
 // The same release's TensorRT-RTX backend: aji_trtrtx.dll + the TensorRT for RTX runtime and its
 // licence notices (~232 MB unpacked). aji_trtrtx.dll stays in the core (it must match aji.dll); the
 // runtime becomes the trt-rtx pack.
-const string AjiTrtRtxSha256Win = "7e0c21920a9788e2cfa4bc114f5d7115ecffa6e8fe8274fdcdda6d6e6799e6c3";
+const string AjiTrtRtxSha256Win = "ddaa5743c6e45857a96895becc85e5492524bf6452913de6d8bcf05b5b0b8eac";
 // aji_trtrtx.dll alone (store builds): the same release's aji-trtrtx-backend-windows-x64.zip.
-const string AjiTrtRtxBackendSha256Win = "7abe3b211188a3b3e5d0a57e5a72fe34d0c690ed33401ef799feaefbebeea270";
+const string AjiTrtRtxBackendSha256Win = "80a10d96b797981bfe3d2d71358a68e7841139e2f76756a32246a78c20f76c3e";
 // Linux: libaji.so + libaji_trt.so + libaji_cuda.so (the native CUDA kernels without TensorRT).
-const string AjiSha256Linux    = "5245238c42a2d5b97cf74c4262cdc8b2a76bbc7dd65536cb3352918eb23fab91";
+const string AjiSha256Linux    = "6ce40819618e79ff461e4d2305406993ec9ecb25fb97f62999bbb263e7607c0e";
 // The shared runtime packs every libaji app pins (animejanai-inference runtime-<n>): TensorRT, the
 // per-GPU builder packs, TensorRT-RTX's runtime and the default models, installed once per user into
 // the shared pack store by aji-runtime (the updater's store mode). The manifest carries the platform's
