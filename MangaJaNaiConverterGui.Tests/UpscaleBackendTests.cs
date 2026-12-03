@@ -155,6 +155,7 @@ namespace MangaJaNaiConverterGui.Tests
             Assert.Equal("not selected", new ComponentItem("trt-runtime", 0, false, true, declined: true).StateText);
             Assert.Equal("recommended", new ComponentItem("trt-runtime", 0, false, true).StateText);
             Assert.Equal("installed", new ComponentItem("trt-runtime", 0, true, true, declined: true).StateText);
+            Assert.Equal("available", new ComponentItem("trt-rtx", 0, false, false, declined: true).StateText);
             Assert.StartsWith("Required for", new ComponentItem("trt-runtime", 0, false, true, tensorRtRequired: true).Description);
             Assert.StartsWith("Recommended.", new ComponentItem("trt-runtime", 0, false, true).Description);
         }
@@ -303,6 +304,9 @@ namespace MangaJaNaiConverterGui.Tests
         [InlineData("TensorRT-RTX failed for 4x_Model_fp32 (build failed (no fp32 GEMM)); using TensorRT for it", "TensorRT-RTX failed for 4x_Model_fp32; using TensorRT")]
         [InlineData("CUDA failed for 4x_Model_fp16 (the native kernels can't run this model (op X); this build has no TensorRT); using DirectML for it", "CUDA failed for 4x_Model_fp16; using DirectML")]
         [InlineData("NVIDIA GeForce RTX 2080 (compute 7.5) needs the TensorRT component (install it from Components); the built-in CUDA kernels need compute 8.0+; using DirectML instead", "CUDA needs TensorRT here; using DirectML")]
+        // model names with spaces, and reasons with parentheses of their own
+        [InlineData("CUDA failed for 4x My Model (v2) fp16 (the native kernels can't run this model (op X)); using DirectML for it", "CUDA failed for 4x My Model (v2) fp16; using DirectML")]
+        [InlineData("TensorRT-RTX failed for my model (build failed); using TensorRT for it", "TensorRT-RTX failed for my model; using TensorRT")]
         [InlineData("something new", "something new")]
         public void BackendFallbackSummaries(string line, string summary) =>
             Assert.Equal(summary, UpscaleBackends.BackendFallbackSummary(line));
@@ -341,6 +345,34 @@ namespace MangaJaNaiConverterGui.Tests
                 JsonConvert.DeserializeObject<object>(state.ToString(), NewtonsoftJsonSuspensionDriver.Settings));
 
             Assert.Equal(expected, vm.UseNativeKernels);
+        }
+
+        // The CLI's run line (a plain line in GUI mode), as mangajanai_upscale 0.10 prints it.
+        [Theory]
+        [InlineData("Upscaling with CUDA on NVIDIA GeForce RTX 4090", "CUDA", "NVIDIA GeForce RTX 4090")]
+        [InlineData("Upscaling with CUDA (TensorRT-RTX) on NVIDIA GeForce RTX 4090", "CUDA (TensorRT-RTX)", "NVIDIA GeForce RTX 4090")]
+        [InlineData("Upscaling with DirectML on NVIDIA GeForce RTX 2080 SUPER", "DirectML", "NVIDIA GeForce RTX 2080 SUPER")]
+        public void RunLines(string line, string backend, string gpu) =>
+            Assert.Equal((backend, gpu), UpscaleBackends.RunLine(line));
+
+        [Fact]
+        public void OtherLinesAreNoRunLine() => Assert.Null(UpscaleBackends.RunLine("BACKEND_FALLBACK x"));
+
+        // Auto ran as --backend auto, and the CLI started on DirectML though CUDA listed the devices:
+        // App Settings says so, until a run starts on CUDA again.
+        [Fact(Skip = WindowsOnly.Reason, SkipType = typeof(WindowsOnly), SkipUnless = nameof(WindowsOnly.OnWindows))]
+        public void ARunOnDirectMlUnderAutoIsShown()
+        {
+            var rtx = new BackendDevice { Id = "1", Name = "NVIDIA GeForce RTX 3080", ComputeCapability = "8.6" };
+            var vm = new MainWindowViewModel(new FakeBackendService([])) { UpscaleBackend = UpscaleBackends.Auto };
+            vm.UseDeviceList(UpscaleBackends.CliCuda, [rtx]);
+            Assert.Equal("Using CUDA.", vm.DeviceStatusText);
+
+            vm.OnRunLine("Upscaling with DirectML on NVIDIA GeForce RTX 3080");
+            Assert.Equal("Using DirectML on NVIDIA GeForce RTX 3080: the last upscale couldn't start on CUDA.", vm.DeviceStatusText);
+
+            vm.OnRunLine("Upscaling with CUDA on NVIDIA GeForce RTX 3080");
+            Assert.Equal("Using CUDA.", vm.DeviceStatusText);
         }
     }
 }

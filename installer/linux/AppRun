@@ -66,11 +66,24 @@ components="$DATA/components.json"
 trt_declined() {
     [ -f "$components" ] && tr -d ' \t\r\n' < "$components" | grep -q '"declined":\[[^]]*"tensorrt"'
 }
+# Whether an NVIDIA GPU here runs the built-in CUDA kernels (compute capability 8.0+).
+native_gpu() {
+    for c in $(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | tr -d ' .'); do
+        [ "$c" -ge 80 ] 2>/dev/null && return 0
+    done
+    return 1
+}
 case "${1:-}" in
   --no-tensorrt)
+    # Not where CUDA needs it (NVIDIA GPUs, none of them RTX 30 series or newer), as the updater's
+    # --decline: say why.
+    if nvidia-smi -L >/dev/null 2>&1 && ! native_gpu; then
+        echo "TensorRT not declined: CUDA needs it on this PC's NVIDIA GPU (RTX 20 / GTX 16 series)."
+        exit 0
+    fi
     printf '{\n  "declined": [\n    "tensorrt"\n  ]\n}\n' > "$components"
     echo "TensorRT turned down: the next launch leaves it out. Upscaling runs on the built-in CUDA kernels"
-    echo "(RTX 30 series and newer); models they can't run fail. RTX 20 / GTX 16 series GPUs still get TensorRT."
+    echo "(RTX 30 series and newer); models they can't run fail."
     echo "Run with --tensorrt to install it again."
     exit 0
     ;;
@@ -171,5 +184,7 @@ if [ $need = 1 ] && [ -x "$HERE/aji-runtime" ] && [ -n "$url" ] && [ -n "$sha" ]
 fi
 
 export MANGAJANAI_STATE_DIR="$STATE"
+# where the app reads the TensorRT install's state (the decline mark, the install's lock and log)
+export MANGAJANAI_APPIMAGE_DATA="$DATA"
 cd "$STATE"
 exec "$HERE/MangaJaNaiConverterGui" "$@"

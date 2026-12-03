@@ -1,6 +1,7 @@
 using MangaJaNaiConverterGui.ViewModels;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -153,17 +154,59 @@ namespace MangaJaNaiConverterGui.Services
         public static List<BackendDevice> NeedingTensorRt(IEnumerable<BackendDevice> unusable, CudaRuntime runtime, string? fallback, bool windows) =>
             unusable.Where(d => runtime.StateOf(fallback, d.ComputeCapability, windows) == CudaState.NeedsTensorRt).ToList();
 
-        // How to get TensorRT: App Settings > Components, or (an AppImage, which has none) its
-        // --tensorrt.
-        public static string InstallTensorRtText(bool windows, bool appImage) =>
-            appImage && !windows ? "Run the AppImage with --tensorrt to install it." : "Install it from App Settings > Components.";
+        // How to get TensorRT: App Settings > Components, or in the AppImage (which has none), what
+        // its first-launch install is doing (AppImageTensorRtState).
+        public static string InstallTensorRtText(bool windows, AppImageTensorRt appImage) =>
+            windows ? "Install it from App Settings > Components." : appImage switch
+            {
+                AppImageTensorRt.Declined => "Run the AppImage with --tensorrt to install it.",
+                AppImageTensorRt.Downloading => "It's still downloading; restart MangaJaNai GUI once it's done.",
+                AppImageTensorRt.DownloadFailed => "It failed to download (offline?); it tries again on the next launch.",
+                AppImageTensorRt.Missing => "It installs on the next launch.",
+                _ => "Install it from App Settings > Components.",
+            };
 
         public static bool IsAppImage => !OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("APPIMAGE") is { Length: > 0 };
+
+        // The AppImage's data folder, where its AppRun keeps the pack store install's lock and log and
+        // the TensorRT decline mark (MANGAJANAI_APPIMAGE_DATA, which AppRun sets).
+        public static string AppImageDataDirectory =>
+            Environment.GetEnvironmentVariable("MANGAJANAI_APPIMAGE_DATA") is { Length: > 0 } dir ? dir
+            : Path.Combine(Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } xdg
+                ? xdg
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share"), "MangaJaNaiGUI");
+
+        // Why the AppImage has no TensorRT, from AppRun's files in dataDir: turned down ("declined" in
+        // components.json; it counts only with a GPU that runs the built-in CUDA kernels, since AppRun
+        // installs TensorRT anyway where CUDA needs it), still downloading (its install's lock, held by
+        // a live process), failed (its log says so), or none of these (it installs on the next launch).
+        // nativeGpu: an NVIDIA GPU of compute capability 8.0+. pidAlive: whether a process runs (tests).
+        public static AppImageTensorRt AppImageTensorRtState(string dataDir, bool nativeGpu, Func<int, bool>? pidAlive = null)
+        {
+            if (nativeGpu && ComponentsFile.TensorRtDeclined(dataDir))
+            {
+                return AppImageTensorRt.Declined;
+            }
+            pidAlive ??= pid => Directory.Exists($"/proc/{pid}");
+            var lockText = ComponentsFile.TryRead(Path.Combine(dataDir, ".fetch.lock"))?.Trim();
+            if (int.TryParse(lockText, out int lockPid) && pidAlive(lockPid))
+            {
+                return AppImageTensorRt.Downloading;
+            }
+            var log = ComponentsFile.TryRead(Path.Combine(dataDir, "fetch.log"));
+            return log?.Contains("install failed", StringComparison.Ordinal) == true
+                ? AppImageTensorRt.DownloadFailed
+                : AppImageTensorRt.Missing;
+        }
+
+        // This process's AppImage state (NotAppImage elsewhere).
+        public static AppImageTensorRt CurrentAppImageTensorRt(bool nativeGpu) =>
+            IsAppImage ? AppImageTensorRtState(AppImageDataDirectory, nativeGpu) : AppImageTensorRt.NotAppImage;
 
         // When no backend listed a device it can use: why, if the reason is NVIDIA GPUs CUDA can't run
         // on (unusable) while CUDA is chosen, or Auto on Linux, where CUDA is the only backend; null
         // otherwise (Auto on Windows has DirectML for them).
-        public static string? UnusableGpuMessage(string? choice, string? fallback, IReadOnlyList<BackendDevice> unusable, CudaRuntime runtime, bool windows, bool appImage = false)
+        public static string? UnusableGpuMessage(string? choice, string? fallback, IReadOnlyList<BackendDevice> unusable, CudaRuntime runtime, bool windows, AppImageTensorRt appImage = AppImageTensorRt.NotAppImage)
         {
             var normalized = Normalize(choice, windows);
             if (unusable.Count == 0 || normalized == DirectMl || (normalized == Auto && windows))
@@ -252,21 +295,47 @@ namespace MangaJaNaiConverterGui.Services
 
         // App Settings' line while CUDA runs on its built-in kernels alone (CudaState.NativeOnly).
         // directMl: Auto on Windows, where the CLI runs those models on DirectML instead.
-        public static string NativeOnlyNote(bool directMl, bool windows, bool appImage = false) =>
+        public static string NativeOnlyNote(bool directMl, bool windows, AppImageTensorRt appImage = AppImageTensorRt.NotAppImage) =>
             $"TensorRT isn't installed; models the built-in CUDA kernels can't run will {(directMl ? "run on DirectML" : "fail")}. " +
-            (appImage && !windows ? InstallTensorRtText(windows, appImage) : "Install it from Components.");
+            (!windows && appImage != AppImageTensorRt.NotAppImage ? InstallTensorRtText(windows, appImage) : "Install it from Components.");
 
         // The status bar's short form of a BACKEND_FALLBACK line (the full line is its tooltip):
         // "TensorRT-RTX failed; using TensorRT" (at start), "CUDA failed for <model>; using DirectML"
         // (one model), "CUDA needs TensorRT here; using DirectML" (Auto, at start). Anything else as it is.
         public static string BackendFallbackSummary(string line)
         {
-            var m = Regex.Match(line, @"^(?<failed>\S+) failed(?: for (?<model>\S+))? \(.*\); using (?<instead>\S+) (?:instead|for it)$", RegexOptions.Singleline);
+            // "<failed> failed[ for <model>] (<why>); using <instead> instead|for it": <why> is found by
+            // its balanced parentheses from the end, so model names may hold spaces (and the reason
+            // parentheses of its own).
+            var m = Regex.Match(line, @"\); using (?<instead>\S+) (?:instead|for it)$");
             if (m.Success)
             {
-                return m.Groups["model"].Success
-                    ? $"{m.Groups["failed"].Value} failed for {m.Groups["model"].Value}; using {m.Groups["instead"].Value}"
-                    : $"{m.Groups["failed"].Value} failed; using {m.Groups["instead"].Value}";
+                int depth = 0, open = -1;
+                for (int i = m.Index; i >= 0 && open < 0; i--)
+                {
+                    if (line[i] == ')')
+                    {
+                        depth++;
+                    }
+                    else if (line[i] == '(' && --depth == 0)
+                    {
+                        open = i;
+                    }
+                }
+                if (open > 0 && line[open - 1] == ' ')
+                {
+                    var head = line[..(open - 1)];
+                    var instead = m.Groups["instead"].Value;
+                    int at = head.IndexOf(" failed for ", StringComparison.Ordinal);
+                    if (at > 0)
+                    {
+                        return $"{head[..at]} failed for {head[(at + " failed for ".Length)..]}; using {instead}";
+                    }
+                    if (head.EndsWith(" failed", StringComparison.Ordinal) && !head[..^" failed".Length].Contains(' '))
+                    {
+                        return $"{head[..^" failed".Length]} failed; using {instead}";
+                    }
+                }
             }
             m = Regex.Match(line, @"; using (?<instead>\S+) instead$");
             if (m.Success)
@@ -277,5 +346,34 @@ namespace MangaJaNaiConverterGui.Services
             }
             return line;
         }
+
+        // The CLI's "Upscaling with <backend> on <GPU>" line (one per GPU, as each starts): the backend
+        // ("CUDA", "CUDA (TensorRT-RTX)", "DirectML") and the GPU; null for any other line.
+        public static (string Backend, string Gpu)? RunLine(string line)
+        {
+            var m = Regex.Match(line, @"^Upscaling with (?<backend>CUDA(?: \([^)]*\))?|DirectML|\S+) on (?<gpu>.+)$");
+            return m.Success ? (m.Groups["backend"].Value, m.Groups["gpu"].Value) : null;
+        }
+
+        // App Settings' line once a run said where it upscales, when that isn't the backend the device
+        // list was for (CUDA's list, and the CLI went on to DirectML): null when it's the same.
+        public static string? RunBackendText(string listedCliBackend, string runBackend, string gpu) =>
+            IsCudaCli(listedCliBackend) && runBackend == "DirectML"
+                ? $"Using DirectML on {gpu}: the last upscale couldn't start on CUDA."
+                : null;
+    }
+
+    // Why the AppImage has no TensorRT (UpscaleBackends.AppImageTensorRtState).
+    public enum AppImageTensorRt
+    {
+        NotAppImage,
+        // turned down with --no-tensorrt
+        Declined,
+        // the first-launch install is still running
+        Downloading,
+        // the last install failed (offline); it runs again on the next launch
+        DownloadFailed,
+        // none of these: the next launch installs it
+        Missing,
     }
 }

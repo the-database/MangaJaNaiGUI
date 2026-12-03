@@ -632,7 +632,7 @@ namespace MangaJaNaiConverterGui.ViewModels
         // App Settings' line under the backend while CUDA runs without TensorRT.
         public string CudaNoteText => CudaNativeOnly
             ? UpscaleBackends.NativeOnlyNote(directMl: AutoBackendSelected && UpscaleBackends.DirectMlAvailable,
-                                             UpscaleBackends.DirectMlAvailable, UpscaleBackends.IsAppImage)
+                                             UpscaleBackends.DirectMlAvailable, UpscaleBackends.CurrentAppImageTensorRt(nativeGpu: true))
             : "";
         public bool ShowCudaNote => CudaNativeOnly;
 
@@ -1962,6 +1962,10 @@ namespace MangaJaNaiConverterGui.ViewModels
                                 {
                                     PauseReleased = true;
                                 }
+                                else if (e.Data.StartsWith("Upscaling with "))
+                                {
+                                    OnRunLine(e.Data);
+                                }
                                 outputFile.WriteLine(e.Data); // Write the output to the log file
                                 ConsoleQueueEnqueue(e.Data);
                                 Debug.WriteLine(e.Data);
@@ -2159,7 +2163,9 @@ namespace MangaJaNaiConverterGui.ViewModels
             devices = split.Usable;
             tooOld = [.. tooOld ?? [], .. split.Unusable];
             _tooOldGpuMessage = devices.Count == 0
-                ? UpscaleBackends.UnusableGpuMessage(UpscaleBackend, fallback, tooOld, runtime, windows, UpscaleBackends.IsAppImage)
+                ? UpscaleBackends.UnusableGpuMessage(UpscaleBackend, fallback, tooOld, runtime, windows,
+                    UpscaleBackends.CurrentAppImageTensorRt(nativeGpu: tooOld.Any(d =>
+                        GpuSupport.ParseComputeCapability(d.ComputeCapability) is { } cc && cc.CompareTo(GpuSupport.NativeMinComputeCapability) >= 0)))
                 : null;
 
             // Auto's list is the NVIDIA devices the setup check (UpdateBackendSetupHint) needs: what
@@ -2194,7 +2200,7 @@ namespace MangaJaNaiConverterGui.ViewModels
                 _refreshingDevices = false;
             }
             var upscaleBackend = UpscaleBackends.UpscaleBackend(UpscaleBackend, CudaFallback, devices.Count > 0 ? backend : null);
-            DeviceStatusText = _tooOldGpuMessage ?? MissingBackendComponents() ?? (devices.Count == 0
+            DeviceStatusText = _listedStatusText = _tooOldGpuMessage ?? MissingBackendComponents() ?? (devices.Count == 0
                 ? UpscaleBackends.DirectMlAvailable
                     ? "No compatible GPU found. MangaJaNai GUI needs an NVIDIA GPU (CUDA) or a DirectX 12 GPU (DirectML)."
                     : "No compatible GPU found. On Linux, MangaJaNai GUI needs an NVIDIA GPU (CUDA) and its driver."
@@ -2208,6 +2214,21 @@ namespace MangaJaNaiConverterGui.ViewModels
             {
                 _ = ProbeNvidiaDevices();
             }
+        }
+
+        // DeviceStatusText as the device list set it (a run may say otherwise: OnRunLine).
+        private string _listedStatusText = string.Empty;
+
+        // The CLI's "Upscaling with <backend> on <GPU>" line: under Auto (run as --backend auto), the
+        // CLI may start on DirectML though CUDA listed the devices; App Settings then says so, until
+        // a run starts on CUDA again or the device list is refreshed.
+        public void OnRunLine(string line)
+        {
+            if (UpscaleBackends.RunLine(line) is not var (backend, gpu) || _deviceIds.Length == 0)
+            {
+                return;
+            }
+            DeviceStatusText = UpscaleBackends.RunBackendText(_deviceBackend, backend, gpu) ?? _listedStatusText;
         }
 
         // The components the chosen backend needs that aren't installed, as a message; null if none.
@@ -2961,7 +2982,8 @@ namespace MangaJaNaiConverterGui.ViewModels
         };
 
         public string SizeText => $"{Bytes / 1048576} MB";
-        public string StateText => Installed ? "installed" : Declined ? "not selected" : Recommended ? "recommended" : "available";
+        // "not selected": a pack the TensorRT choice would install, turned down; others stay "available"
+        public string StateText => Installed ? "installed" : Declined && Recommended ? "not selected" : Recommended ? "recommended" : "available";
         public bool CanInstall => !Installed;
         public bool CanRemove => Installed;
     }

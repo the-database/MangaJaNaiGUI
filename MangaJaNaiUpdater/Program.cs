@@ -119,6 +119,8 @@ string? runtimeIndexSha = ReadManifestNested(localManifest, "runtime", "index_sh
 string? runtimeMirror = Environment.GetEnvironmentVariable("MANGAJANAI_RUNTIME_MIRROR") is { Length: > 0 } mirror ? mirror : null;
 bool storeMode = (runtimeIndexUrl is not null && runtimeIndexSha is not null || runtimeMirror is not null) && File.Exists(ajiRuntime);
 const string StoreAppId = StoreCopy.AppId;
+// Why TensorRT can't be turned down here (--decline, --exclude tensorrt).
+const string TensorRtRequiredText = "TensorRT not declined: CUDA needs it on this PC's NVIDIA GPU (RTX 20 / GTX 16 series).";
 string inferenceDir = Path.Combine(installDir, "inference");
 // Each copy has its own ref (StoreCopy): the setup installer's copy the plain id, any other Windows copy
 // a per-copy id derived from its path. On Linux every install keeps the plain id.
@@ -922,7 +924,7 @@ int Decline(string name)
     }
     if (TensorRtChoice.DeclineChange(TensorRtRequired(DetectGpu())) is not bool change)
     {
-        Console.WriteLine("TensorRT not declined: CUDA needs it on this PC's NVIDIA GPU (RTX 20 / GTX 16 series).");
+        Console.WriteLine(TensorRtRequiredText);
         return 0;
     }
     SetTensorRtDeclined(change);
@@ -1180,7 +1182,7 @@ async Task ComponentsAsync(PackIndex? prefetched, bool json = false, TextWriter?
                 installed = installed.ContainsKey(p.Name),
                 recommended = rec.Contains(p.Name),
                 preselect = PreselectPack(p, installed, rec, trtDeclined),
-                declined = TensorRtChoice.Group(p.Name) && trtDeclined && !installed.ContainsKey(p.Name),
+                declined = TensorRtChoice.Group(p.Name) && trtDeclined && !installed.ContainsKey(p.Name) && rec.Contains(p.Name),
             }),
             // what the updater said while gathering this, one line each; empty when all went well
             notes = (notes?.ToString() ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
@@ -1364,7 +1366,12 @@ async Task<int> AutoComponentsAsync()
     var (hasNvidia, sm, gpu, _, _) = detected;
     bool trtRequired = TensorRtRequired(detected);
     var rec = RecommendedPacks(index, hasNvidia, sm);
-    // --exclude tensorrt declines it, --include of it takes that back (before any download)
+    // --exclude tensorrt declines it, --include of it takes that back (before any download). Not
+    // where CUDA needs it: say why, as --decline does.
+    if (trtRequired && TensorRtChoice.Names(autoExclude))
+    {
+        Console.WriteLine(TensorRtRequiredText);
+    }
     SetTensorRtDeclined(TensorRtChoice.AutoChange(autoInclude, autoExclude, trtRequired));
     var installed = ReadInstalledComponents(index);
     var (include, exclude) = AutoChoices(index, rec, installed, trtRequired);
@@ -1378,7 +1385,19 @@ async Task<int> AutoComponentsAsync()
         var own = ReadOwnRef();
         var have = StoreInstalled(own);
         var want = StoreWanted(index);
-        // the installed packs stay (an excluded one just isn't updated: the store keeps its version)
+        // aji-runtime ensure installs exactly `want`, at this release's versions: the installed packs
+        // stay in it (and are updated), the recommended and included ones join, minus the excluded
+        // ones that aren't installed. --exclude tensorrt drops the TensorRT packs even when they're
+        // installed, which frees them from the store.
+        if (TensorRtChoice.Names(autoExclude) && !trtRequired)
+        {
+            var dropped = want.Where(TensorRtChoice.Group).Order(StringComparer.OrdinalIgnoreCase).ToList();
+            if (dropped.Count > 0)
+            {
+                Console.WriteLine($"TensorRT: excluded, so its installed packs are removed: {string.Join(", ", dropped)}");
+                want.ExceptWith(dropped);
+            }
+        }
         want.UnionWith(rec.Concat(include).Where(p => !exclude.Contains(p) && index.Packs.Any(x => x.Name.Equals(p, StringComparison.OrdinalIgnoreCase))));
         // The ref records the packs of the runtime release the last ensure installed from, and that
         // ensure's app version: after an update (which may pin a newer runtime release), ensure again.
@@ -1396,6 +1415,11 @@ async Task<int> AutoComponentsAsync()
             Console.WriteLine("Everything the detected hardware needs is already installed.");
         }
         return rc;
+    }
+    if (TensorRtChoice.Names(autoExclude) && !trtRequired && installed.Keys.Where(TensorRtChoice.Group).ToList() is { Count: > 0 } kept)
+    {
+        Console.WriteLine($"TensorRT: excluded; its installed packs are kept but not updated ({string.Join(", ", kept.Order(StringComparer.OrdinalIgnoreCase))}). " +
+                          "Remove them in App Settings > Components.");
     }
     // "Needs installing" is not just "absent": a recorded pack is stale when the dep that governs it
     // moved (a TensorRT or model bump) or its files on disk are not this pack's content.
@@ -1440,11 +1464,16 @@ async Task<int> RecommendAsync()
     Console.WriteLine($"NVIDIA_NATIVE={(native ? 1 : 0)}");
     string packs = "";
     string trtSize = "";
+    // DECLINED: this install turned TensorRT down and doesn't have it (so setup starts its box
+    // unticked); without the pack index, from the mark alone.
+    bool trtRequired = TensorRtRequired((hasNvidia, sm, gpu, tooOld, native));
+    bool declined = !trtRequired && ReadDeclined().Contains(TensorRtChoice.Alias);
     try
     {
         var index = await GetPackIndexAsync();
         var rec = RecommendedPacks(index, hasNvidia, sm);
         packs = string.Join(",", rec);
+        declined = TensorRtDeclined(ReadInstalledComponents(index), trtRequired);
         long bytes = index.Packs.Where(p => rec.Contains(p.Name) && TensorRtChoice.Group(p.Name)).Sum(p => p.Bytes);
         if (bytes > 0)
         {
@@ -1458,6 +1487,7 @@ async Task<int> RecommendAsync()
     Console.WriteLine($"PACKS={packs}");
     // the download size of the TensorRT packs in PACKS ("2.3 GB"), for the label
     Console.WriteLine($"TRT_SIZE={trtSize}");
+    Console.WriteLine($"DECLINED={(declined ? 1 : 0)}");
     return 0;
 }
 

@@ -152,6 +152,8 @@ namespace MangaJaNaiConverterGui.Tests
             Assert.True(TensorRtChoice.RemoveChange("trt-runtime", false));
             Assert.Null(TensorRtChoice.RemoveChange("trt-rtx", false));
             Assert.True(TensorRtChoice.DeclineChange(false));
+            Assert.True(TensorRtChoice.Names(["models-mangajanai", "TensorRT"]));
+            Assert.False(TensorRtChoice.Names(["trt-runtime"]));
         }
 
         // App Settings reads the updater's "native" and per-pack "declined" (older updaters have neither).

@@ -1,5 +1,7 @@
 using MangaJaNaiConverterGui.Services;
 using MangaJaNaiConverterGui.ViewModels;
+using System;
+using System.IO;
 using System.Linq;
 using Xunit;
 
@@ -166,15 +168,20 @@ namespace MangaJaNaiConverterGui.Tests
             Assert.Equal(message, UpscaleBackends.UnusableGpuMessage(choice, "Auto", [Gtx1080], Everything, windows));
 
         [Theory]
-        [InlineData("CUDA", true, false, Rtx2080Message)]
-        [InlineData("Auto", true, false, null)]
-        [InlineData("Auto", false, false,
+        [InlineData("CUDA", true, AppImageTensorRt.NotAppImage, Rtx2080Message)]
+        [InlineData("Auto", true, AppImageTensorRt.NotAppImage, null)]
+        [InlineData("Auto", false, AppImageTensorRt.NotAppImage,
             "NVIDIA GeForce RTX 2080 needs the TensorRT component for CUDA: the built-in CUDA kernels need an RTX 30 series or newer GPU. " +
             "Install it from App Settings > Components.")]
-        [InlineData("Auto", false, true,
+        // The AppImage: what its first-launch install is doing (an RTX 20 alone gets TensorRT even
+        // when it's turned down, so it's never "declined" there).
+        [InlineData("Auto", false, AppImageTensorRt.Downloading,
             "NVIDIA GeForce RTX 2080 needs the TensorRT component for CUDA: the built-in CUDA kernels need an RTX 30 series or newer GPU. " +
-            "Run the AppImage with --tensorrt to install it.")]
-        public void CudaOnTuringWithoutTensorRtSaysWhy(string choice, bool windows, bool appImage, string? message) =>
+            "It's still downloading; restart MangaJaNai GUI once it's done.")]
+        [InlineData("Auto", false, AppImageTensorRt.DownloadFailed,
+            "NVIDIA GeForce RTX 2080 needs the TensorRT component for CUDA: the built-in CUDA kernels need an RTX 30 series or newer GPU. " +
+            "It failed to download (offline?); it tries again on the next launch.")]
+        public void CudaOnTuringWithoutTensorRtSaysWhy(string choice, bool windows, AppImageTensorRt appImage, string? message) =>
             Assert.Equal(message, UpscaleBackends.UnusableGpuMessage(choice, "Auto", [Rtx2080], NoTensorRt, windows, appImage));
 
         [Fact]
@@ -191,10 +198,12 @@ namespace MangaJaNaiConverterGui.Tests
         }
 
         [Theory]
-        [InlineData(true, false, "TensorRT isn't installed; models the built-in CUDA kernels can't run will run on DirectML. Install it from Components.")]
-        [InlineData(false, false, "TensorRT isn't installed; models the built-in CUDA kernels can't run will fail. Install it from Components.")]
-        [InlineData(false, true, "TensorRT isn't installed; models the built-in CUDA kernels can't run will fail. Run the AppImage with --tensorrt to install it.")]
-        public void NativeOnlyNotes(bool directMl, bool appImage, string note) =>
+        [InlineData(true, AppImageTensorRt.NotAppImage, "TensorRT isn't installed; models the built-in CUDA kernels can't run will run on DirectML. Install it from Components.")]
+        [InlineData(false, AppImageTensorRt.NotAppImage, "TensorRT isn't installed; models the built-in CUDA kernels can't run will fail. Install it from Components.")]
+        [InlineData(false, AppImageTensorRt.Declined, "TensorRT isn't installed; models the built-in CUDA kernels can't run will fail. Run the AppImage with --tensorrt to install it.")]
+        [InlineData(false, AppImageTensorRt.Downloading, "TensorRT isn't installed; models the built-in CUDA kernels can't run will fail. It's still downloading; restart MangaJaNai GUI once it's done.")]
+        [InlineData(false, AppImageTensorRt.Missing, "TensorRT isn't installed; models the built-in CUDA kernels can't run will fail. It installs on the next launch.")]
+        public void NativeOnlyNotes(bool directMl, AppImageTensorRt appImage, string note) =>
             Assert.Equal(note, UpscaleBackends.NativeOnlyNote(directMl, windows: directMl, appImage));
 
         [Theory]
@@ -299,6 +308,57 @@ namespace MangaJaNaiConverterGui.Tests
             vm.UseDeviceList(UpscaleBackends.CliDirectMl, [dml], [Rtx2080]);
             Assert.Equal(["NVIDIA GeForce RTX 2080"], vm.DeviceList);
             Assert.StartsWith("Using DirectML. NVIDIA GeForce RTX 2080 needs the TensorRT component for CUDA", vm.DeviceStatusText);
+        }
+
+        // The AppImage's state, from AppRun's files: the decline mark (only with a GPU that runs the
+        // built-in kernels), its install's lock (a live process) and log.
+        [Fact]
+        public void AppImageStateFollowsAppRunsFiles()
+        {
+            var dir = Directory.CreateTempSubdirectory("mjg-appimage-").FullName;
+            try
+            {
+                bool Alive(int pid) => pid == 4242;
+                Assert.Equal(AppImageTensorRt.Missing, UpscaleBackends.AppImageTensorRtState(dir, true, Alive));
+
+                File.WriteAllText(Path.Combine(dir, "fetch.log"), "MangaJaNai GUI: the pack store install failed; it runs again on the next launch.\n");
+                Assert.Equal(AppImageTensorRt.DownloadFailed, UpscaleBackends.AppImageTensorRtState(dir, true, Alive));
+
+                File.WriteAllText(Path.Combine(dir, ".fetch.lock"), "4242\n");
+                Assert.Equal(AppImageTensorRt.Downloading, UpscaleBackends.AppImageTensorRtState(dir, true, Alive));
+                File.WriteAllText(Path.Combine(dir, ".fetch.lock"), "17\n"); // left by a killed install
+                Assert.Equal(AppImageTensorRt.DownloadFailed, UpscaleBackends.AppImageTensorRtState(dir, true, Alive));
+
+                File.WriteAllText(Path.Combine(dir, "components.json"), "{\n  \"declined\": [\n    \"tensorrt\"\n  ]\n}\n");
+                Assert.Equal(AppImageTensorRt.Declined, UpscaleBackends.AppImageTensorRtState(dir, true, Alive));
+                // an RTX 20 / GTX 16 series GPU alone: AppRun installs it anyway
+                Assert.Equal(AppImageTensorRt.DownloadFailed, UpscaleBackends.AppImageTensorRtState(dir, false, Alive));
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+
+        // TensorRT is installed as mangajanai_upscale decides it: its main library of the right
+        // major in the pack folder, or the system's; trtexec alone doesn't count.
+        [Fact]
+        public void TensorRtIsInstalledAsTheCliDecides()
+        {
+            var dir = Directory.CreateTempSubdirectory("mjg-trt-").FullName;
+            try
+            {
+                File.WriteAllText(Path.Combine(dir, BackendService.Exe("trtexec")), "");
+                File.WriteAllText(Path.Combine(dir, OperatingSystem.IsWindows() ? "nvinfer_10.dll" : "libnvinfer.so.10"), "");
+                Assert.False(BackendService.TrtInstalled(dir, () => false));
+                Assert.True(BackendService.TrtInstalled(dir, () => true)); // a system TensorRT 11
+                File.WriteAllText(Path.Combine(dir, BackendService.NvinferLibrary), "");
+                Assert.True(BackendService.TrtInstalled(dir, () => false));
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
         }
     }
 }

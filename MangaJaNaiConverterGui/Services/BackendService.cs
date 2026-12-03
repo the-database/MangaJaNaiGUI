@@ -3,6 +3,7 @@ using Splat;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Linq;
 using System.Text.Json;
 
@@ -74,14 +75,32 @@ namespace MangaJaNaiConverterGui.Services
         public bool IsTensorRtRtxInstalled => UpscaleBackends.TensorRtRtxAvailable && File.Exists(Path.Combine(InferenceDirectory, "aji_trtrtx.dll")) &&
             (RuntimePack("trtrtx") is string rtx ? HasFile(rtx, "tensorrt_rtx_*.dll") : HasFile(InferenceDirectory, "tensorrt_rtx_*.dll"));
 
-        // The trt-runtime component: TensorRT's library (nvinfer, what libaji's TensorRT backend
-        // loads) or trtexec (what TensorRT builds with), in the shared pack store or in the inference
-        // folder. CUDA's runtime isn't asked for: TensorRT-RTX ships its own, and the built-in CUDA
-        // kernels need only the NVIDIA driver.
-        public bool IsTensorRtRuntimeInstalled => RuntimeFolderHasTrt(RuntimePack("trt") ?? InferenceDirectory);
+        // TensorRT's main library, of the major libaji's TensorRT backend (aji_trt) is built against:
+        // mangajanai_upscale's NVINFER_LIB.
+        public static string NvinferLibrary => OperatingSystem.IsWindows() ? "nvinfer_11.dll" : "libnvinfer.so.11";
 
-        private static bool RuntimeFolderHasTrt(string dir) => File.Exists(Path.Combine(dir, Exe("trtexec"))) ||
-            HasFile(dir, OperatingSystem.IsWindows() ? "nvinfer_??.dll" : "libnvinfer.so.*");
+        // Whether TensorRT is installed for libaji, as mangajanai_upscale decides it (trt_installed):
+        // NvinferLibrary in the trt pack folder aji-runtime.json names, else in the inference folder,
+        // else where the system loader finds it (a system TensorRT of that major). trtexec alone, or
+        // another major's TensorRT, doesn't count. CUDA's runtime isn't asked for: TensorRT-RTX ships
+        // its own, and the built-in CUDA kernels need only the NVIDIA driver.
+        public bool IsTensorRtRuntimeInstalled => TrtInstalled(RuntimePack("trt") ?? InferenceDirectory, SystemNvinfer);
+
+        public static bool TrtInstalled(string dir, Func<bool> system) =>
+            File.Exists(Path.Combine(dir, NvinferLibrary)) || system();
+
+        // Whether the system loader finds NvinferLibrary (loaded and freed again; asked once a run of
+        // the app, since a system install doesn't come and go while it runs).
+        private static readonly Lazy<bool> _systemNvinfer = new(() =>
+        {
+            if (!NativeLibrary.TryLoad(NvinferLibrary, out var handle))
+            {
+                return false;
+            }
+            NativeLibrary.Free(handle);
+            return true;
+        });
+        private static bool SystemNvinfer() => _systemNvinfer.Value;
 
         // libaji's built-in CUDA kernels (aji_cuda.dll / libaji_cuda.so beside libaji): with them, CUDA
         // runs without TensorRT on RTX 30 series and newer GPUs.

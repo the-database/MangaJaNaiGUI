@@ -152,6 +152,9 @@ namespace MangaJaNaiConverterGui.Services
 
         static bool IsAlias(string name) => name.Equals(Alias, StringComparison.OrdinalIgnoreCase);
 
+        // Whether a list (--include, --exclude) names TensorRT by its alias.
+        public static bool Names(IEnumerable<string> names) => names.Any(IsAlias);
+
         // Declined counts while TensorRT's runtime isn't installed (once it is, its packs stay
         // current), and not where CUDA needs it.
         public static bool Declined(IEnumerable<string> declined, IReadOnlyDictionary<string, string> installed, bool tensorRtRequired = false) =>
@@ -159,7 +162,8 @@ namespace MangaJaNaiConverterGui.Services
 
         // --auto's --include / --exclude with the alias expanded and the declined mark applied:
         // include tensorrt takes the TensorRT packs this hardware needs (rec); exclude tensorrt leaves
-        // out every TensorRT pack (installed ones are kept, just not updated); declined leaves out the
+        // out every TensorRT pack (installed ones: kept but not updated in the install folder, removed
+        // in the shared pack store, which installs exactly what's wanted); declined leaves out the
         // ones that aren't installed.
         public static (HashSet<string> Include, HashSet<string> Exclude) AutoChoices(
             IEnumerable<string> autoInclude, IEnumerable<string> autoExclude, IEnumerable<string> published,
