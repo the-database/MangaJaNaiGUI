@@ -1196,7 +1196,7 @@ async Task ComponentsAsync(PackIndex? prefetched, bool json = false, TextWriter?
     }
     Console.WriteLine(hasNvidia
         ? $"GPU: {gpu} ({sm}) - CUDA, " + (native
-            ? "TensorRT recommended (it runs the models the built-in CUDA kernels can't)"
+            ? "TensorRT optional (only needed for custom models the built-in CUDA kernels can't run)"
             : OperatingSystem.IsWindows() ? "needs TensorRT on this GPU (without it, DirectML)" : "needs TensorRT on this GPU")
         : tooOld != ""
             ? OperatingSystem.IsWindows()
@@ -1213,13 +1213,16 @@ async Task ComponentsAsync(PackIndex? prefetched, bool json = false, TextWriter?
     {
         Console.WriteLine("TensorRT: not selected - install it in App Settings > Components");
     }
-    Console.WriteLine($"Recommended packs: {string.Join(", ", rec)}");
+    Console.WriteLine($"Packs for this GPU: {string.Join(", ", rec)}");
     Console.WriteLine();
     foreach (var pack in index.Packs)
     {
+        // TensorRT is optional on a GPU that runs the built-in CUDA kernels (RTX 30 and newer)
+        bool optional = native && TensorRtChoice.Group(pack.Name);
         string state = installed.ContainsKey(pack.Name) ? "installed"
-            : rec.Contains(pack.Name) && TensorRtChoice.Group(pack.Name) && trtDeclined ? "recommended, not selected"
-            : rec.Contains(pack.Name) ? "RECOMMENDED" : "available";
+            : rec.Contains(pack.Name) && TensorRtChoice.Group(pack.Name) && trtDeclined
+                ? (optional ? "optional, not selected" : "recommended, not selected")
+            : rec.Contains(pack.Name) ? (optional ? "optional" : "RECOMMENDED") : "available";
         Console.WriteLine($"  {pack.Name,-26} {pack.Bytes / 1048576,6} MB  {state}");
     }
 }
@@ -1457,7 +1460,7 @@ async Task<int> RecommendAsync()
 {
     var (hasNvidia, sm, gpu, tooOld, native) = DetectGpu();
     // NVIDIA_NATIVE: an NVIDIA GPU that runs CUDA without TensorRT (RTX 30 and newer), where TensorRT
-    // is recommended rather than required
+    // is optional rather than required
     Console.WriteLine($"NVIDIA={(hasNvidia ? 1 : 0)}");
     Console.WriteLine($"GPU={gpu}");
     Console.WriteLine($"NVIDIA_UNSUPPORTED={tooOld}");

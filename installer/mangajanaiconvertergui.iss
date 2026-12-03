@@ -178,7 +178,7 @@ begin
 
   CompPage.Add('Upscaling models (MangaJaNai and IllustrationJaNai)');
   if HasNvidia and NativeGpu then
-    trtLabel := 'TensorRT engines (recommended) - for ' + GpuName + '. Runs the models the built-in CUDA kernels can''t'
+    trtLabel := 'TensorRT engines (optional) - for ' + GpuName + '. Only needed for custom models the built-in CUDA kernels can''t run'
   else if HasNvidia then
     trtLabel := 'TensorRT engines - required for NVIDIA upscaling on ' + GpuName + ' (RTX 20 / GTX 16 series); without it, upscaling uses DirectML'
   else if Unsupported <> '' then

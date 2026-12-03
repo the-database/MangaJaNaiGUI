@@ -159,7 +159,9 @@ namespace MangaJaNaiConverterGui.Tests
         // App Settings reads the updater's "native" and per-pack "declined" (older updaters have neither).
         [Theory]
         [InlineData("""{"gpu":{"nvidia":true,"sm":"sm86","name":"RTX 3080","unsupported":"","native":true},"declined":["tensorrt"],"packs":[{"name":"trt-runtime","bytes":1,"installed":false,"recommended":true,"declined":true}]}""",
-            "not selected", "Recommended.")]
+            "not selected", "Optional.")]
+        [InlineData("""{"gpu":{"nvidia":true,"sm":"sm86","name":"RTX 3080","unsupported":"","native":true},"packs":[{"name":"trt-runtime","bytes":1,"installed":false,"recommended":true}]}""",
+            "optional", "Optional.")]
         [InlineData("""{"gpu":{"nvidia":true,"sm":"sm75","name":"RTX 2080","unsupported":"","native":false},"packs":[{"name":"trt-runtime","bytes":1,"installed":false,"recommended":true}]}""",
             "recommended", "Required for")]
         public async Task AppSettingsShowsTheTensorRtChoice(string json, string state, string description)

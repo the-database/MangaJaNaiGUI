@@ -2956,8 +2956,8 @@ namespace MangaJaNaiConverterGui.ViewModels
                 ? "Required for NVIDIA upscaling on this GPU (RTX 20 / GTX 16 series). Without it, upscaling uses DirectML."
                 : "Required for upscaling on this GPU (RTX 20 / GTX 16 series).",
             TensorRtRuntimePack => UpscaleBackends.DirectMlAvailable
-                ? "Recommended. CUDA runs the models its built-in kernels can't on TensorRT engines. Without it, those models fail (with Auto, they run on DirectML)."
-                : "Recommended. CUDA runs the models its built-in kernels can't on TensorRT engines. Without it, those models fail.",
+                ? "Optional. Only needed for custom models the built-in CUDA kernels can't run. Without it, those models fail (with Auto, they run on DirectML)."
+                : "Optional. Only needed for custom models the built-in CUDA kernels can't run. Without it, those models fail.",
             TensorRtRtxPack => "TensorRT-RTX engines for CUDA, installed with TensorRT on RTX 20 / GTX 16 series and newer. It builds engines in seconds instead of a TensorRT build's few minutes and upscales faster; output is equivalent to TensorRT's, though not bit-identical. CUDA's Auto engine fallback uses it on those GPUs, and falls back to TensorRT if it can't run.",
             "trt-ptx" => "Fallback kernels for NVIDIA GPUs without a dedicated kernel pack. The first engine build is slower.",
             ModelVariants.MangaJaNaiPack => "The default models for grayscale manga pages, one per source resolution.",
@@ -2982,8 +2982,10 @@ namespace MangaJaNaiConverterGui.ViewModels
         };
 
         public string SizeText => $"{Bytes / 1048576} MB";
-        // "not selected": a pack the TensorRT choice would install, turned down; others stay "available"
-        public string StateText => Installed ? "installed" : Declined && Recommended ? "not selected" : Recommended ? "recommended" : "available";
+        // "not selected": a pack the TensorRT choice would install, turned down; others stay "available".
+        // TensorRT matched to a GPU that runs the built-in CUDA kernels (RTX 30 and newer) is optional.
+        public string StateText => Installed ? "installed" : Declined && Recommended ? "not selected"
+            : Recommended ? (TensorRtChoice.Group(Name) && !TensorRtRequired ? "optional" : "recommended") : "available";
         public bool CanInstall => !Installed;
         public bool CanRemove => Installed;
     }
