@@ -198,11 +198,11 @@ namespace MangaJaNaiConverterGui.Tests
         }
 
         [Theory]
-        [InlineData(true, AppImageTensorRt.NotAppImage, "TensorRT isn't installed; models the built-in CUDA kernels can't run will run on DirectML. Install it from Components.")]
-        [InlineData(false, AppImageTensorRt.NotAppImage, "TensorRT isn't installed; models the built-in CUDA kernels can't run will fail. Install it from Components.")]
-        [InlineData(false, AppImageTensorRt.Declined, "TensorRT isn't installed; models the built-in CUDA kernels can't run will fail. Run the AppImage with --tensorrt to install it.")]
-        [InlineData(false, AppImageTensorRt.Downloading, "TensorRT isn't installed; models the built-in CUDA kernels can't run will fail. It's still downloading; restart MangaJaNai GUI once it's done.")]
-        [InlineData(false, AppImageTensorRt.Missing, "TensorRT isn't installed; models the built-in CUDA kernels can't run will fail. It installs on the next launch.")]
+        [InlineData(true, AppImageTensorRt.NotAppImage, "CUDA runs on its built-in kernels. TensorRT is optional, only needed for custom models they can't run; with Auto, those run on DirectML. Add it from Components if you need it.")]
+        [InlineData(false, AppImageTensorRt.NotAppImage, "CUDA runs on its built-in kernels. TensorRT is optional, only needed for custom models they can't run. Add it from Components if you need it.")]
+        [InlineData(false, AppImageTensorRt.Declined, "CUDA runs on its built-in kernels. TensorRT is optional, only needed for custom models they can't run. Run the AppImage with --tensorrt to add it.")]
+        [InlineData(false, AppImageTensorRt.Downloading, "CUDA runs on its built-in kernels. TensorRT is optional, only needed for custom models they can't run. It's still downloading; restart MangaJaNai GUI once it's done.")]
+        [InlineData(false, AppImageTensorRt.Missing, "CUDA runs on its built-in kernels. TensorRT is optional, only needed for custom models they can't run. It installs on the next launch.")]
         public void NativeOnlyNotes(bool directMl, AppImageTensorRt appImage, string note) =>
             Assert.Equal(note, UpscaleBackends.NativeOnlyNote(directMl, windows: directMl, appImage));
 
@@ -266,8 +266,8 @@ namespace MangaJaNaiConverterGui.Tests
         // CUDA without TensorRT on an RTX 30: the built-in kernels alone. App Settings says so, and
         // the native kernels setting can't be turned off (there's nothing else to run).
         [Theory(Skip = WindowsOnly.Reason, SkipType = typeof(WindowsOnly), SkipUnless = nameof(WindowsOnly.OnWindows))]
-        [InlineData("CUDA", "TensorRT isn't installed; models the built-in CUDA kernels can't run will fail. Install it from Components.")]
-        [InlineData("Auto", "TensorRT isn't installed; models the built-in CUDA kernels can't run will run on DirectML. Install it from Components.")]
+        [InlineData("CUDA", "CUDA runs on its built-in kernels. TensorRT is optional, only needed for custom models they can't run. Add it from Components if you need it.")]
+        [InlineData("Auto", "CUDA runs on its built-in kernels. TensorRT is optional, only needed for custom models they can't run; with Auto, those run on DirectML. Add it from Components if you need it.")]
         public void NativeOnlySaysSoAndKeepsNativeOn(string choice, string note)
         {
             var vm = Vm(choice, tensorRt: false);

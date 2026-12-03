@@ -294,11 +294,17 @@ namespace MangaJaNaiConverterGui.Services
                 ? null
                 : "The TensorRT-RTX engine fallback needs the \"TensorRT-RTX\" component. Install it in App Settings > Components, or choose another engine fallback.";
 
-        // App Settings' line while CUDA runs on its built-in kernels alone (CudaState.NativeOnly).
+        // App Settings' line while CUDA runs on its built-in kernels alone (CudaState.NativeOnly): every
+        // RTX 30 and newer PC on the defaults, so information, not a push to install TensorRT.
         // directMl: Auto on Windows, where the CLI runs those models on DirectML instead.
         public static string NativeOnlyNote(bool directMl, bool windows, AppImageTensorRt appImage = AppImageTensorRt.NotAppImage) =>
-            $"TensorRT isn't installed; models the built-in CUDA kernels can't run will {(directMl ? "run on DirectML" : "fail")}. " +
-            (!windows && appImage != AppImageTensorRt.NotAppImage ? InstallTensorRtText(windows, appImage) : "Install it from Components.");
+            "CUDA runs on its built-in kernels. TensorRT is optional, only needed for custom models they can't run" +
+            (directMl ? "; with Auto, those run on DirectML." : ".") + " " +
+            (windows || appImage == AppImageTensorRt.NotAppImage ? "Add it from Components if you need it." : appImage switch
+            {
+                AppImageTensorRt.Declined => "Run the AppImage with --tensorrt to add it.",
+                _ => InstallTensorRtText(windows, appImage),
+            });
 
         // The status bar's short form of a BACKEND_FALLBACK line (the full line is its tooltip):
         // "TensorRT-RTX failed; using TensorRT" (at start), "CUDA failed for <model>; using DirectML"
