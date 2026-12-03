@@ -177,13 +177,14 @@ namespace MangaJaNaiConverterGui.Services
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share"), "MangaJaNaiGUI");
 
         // Why the AppImage has no TensorRT, from AppRun's files in dataDir: turned down ("declined" in
-        // components.json; it counts only with a GPU that runs the built-in CUDA kernels, since AppRun
-        // installs TensorRT anyway where CUDA needs it), still downloading (its install's lock, held by
-        // a live process), failed (its log says so), or none of these (it installs on the next launch).
+        // components.json) or off by default and not asked for (no .tensorrt-wanted from --tensorrt),
+        // which count only with a GPU that runs the built-in CUDA kernels, since AppRun installs
+        // TensorRT anyway where CUDA needs it; still downloading (its install's lock, held by a live
+        // process), failed (its log says so), or none of these (it installs on the next launch).
         // nativeGpu: an NVIDIA GPU of compute capability 8.0+. pidAlive: whether a process runs (tests).
         public static AppImageTensorRt AppImageTensorRtState(string dataDir, bool nativeGpu, Func<int, bool>? pidAlive = null)
         {
-            if (nativeGpu && ComponentsFile.TensorRtDeclined(dataDir))
+            if (nativeGpu && (ComponentsFile.TensorRtDeclined(dataDir) || !File.Exists(Path.Combine(dataDir, ".tensorrt-wanted"))))
             {
                 return AppImageTensorRt.Declined;
             }
@@ -293,11 +294,17 @@ namespace MangaJaNaiConverterGui.Services
                 ? null
                 : "The TensorRT-RTX engine fallback needs the \"TensorRT-RTX\" component. Install it in App Settings > Components, or choose another engine fallback.";
 
-        // App Settings' line while CUDA runs on its built-in kernels alone (CudaState.NativeOnly).
+        // App Settings' line while CUDA runs on its built-in kernels alone (CudaState.NativeOnly): every
+        // RTX 30 and newer PC on the defaults, so information, not a push to install TensorRT.
         // directMl: Auto on Windows, where the CLI runs those models on DirectML instead.
         public static string NativeOnlyNote(bool directMl, bool windows, AppImageTensorRt appImage = AppImageTensorRt.NotAppImage) =>
-            $"TensorRT isn't installed; models the built-in CUDA kernels can't run will {(directMl ? "run on DirectML" : "fail")}. " +
-            (!windows && appImage != AppImageTensorRt.NotAppImage ? InstallTensorRtText(windows, appImage) : "Install it from Components.");
+            "CUDA runs on its built-in kernels. TensorRT is optional, only needed for custom models they can't run" +
+            (directMl ? "; with Auto, those run on DirectML." : ".") + " " +
+            (windows || appImage == AppImageTensorRt.NotAppImage ? "Add it from Components if you need it." : appImage switch
+            {
+                AppImageTensorRt.Declined => "Run the AppImage with --tensorrt to add it.",
+                _ => InstallTensorRtText(windows, appImage),
+            });
 
         // The status bar's short form of a BACKEND_FALLBACK line (the full line is its tooltip):
         // "TensorRT-RTX failed; using TensorRT" (at start), "CUDA failed for <model>; using DirectML"
@@ -367,7 +374,8 @@ namespace MangaJaNaiConverterGui.Services
     public enum AppImageTensorRt
     {
         NotAppImage,
-        // turned down with --no-tensorrt
+        // turned down with --no-tensorrt, or off by default (RTX 30 series and newer) and not asked for
+        // with --tensorrt
         Declined,
         // the first-launch install is still running
         Downloading,

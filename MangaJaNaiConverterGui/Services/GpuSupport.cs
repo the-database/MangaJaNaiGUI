@@ -126,7 +126,7 @@ namespace MangaJaNaiConverterGui.Services
         }
 
         // Whether one of the GPUs runs CUDA without TensorRT (the built-in kernels, compute capability
-        // 8.0+): there TensorRT is recommended, elsewhere CUDA needs it.
+        // 8.0+): there TensorRT is optional, elsewhere CUDA needs it.
         public static bool HasNativeGpu(IEnumerable<NvidiaGpu> gpus) => gpus.Any(g => g.NativeCapable);
 
         // The TensorRT builder packs for the GPU generations in sm ("sm86, sm120"): each one's own pack

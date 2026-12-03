@@ -178,7 +178,7 @@ begin
 
   CompPage.Add('Upscaling models (MangaJaNai and IllustrationJaNai)');
   if HasNvidia and NativeGpu then
-    trtLabel := 'TensorRT engines (recommended) - for ' + GpuName + '. Runs the models the built-in CUDA kernels can''t'
+    trtLabel := 'TensorRT engines (optional) - only needed for custom models the built-in CUDA kernels can''t run'
   else if HasNvidia then
     trtLabel := 'TensorRT engines - required for NVIDIA upscaling on ' + GpuName + ' (RTX 20 / GTX 16 series); without it, upscaling uses DirectML'
   else if Unsupported <> '' then
@@ -191,9 +191,10 @@ begin
 
   CompPage.Values[0] := True;
   // TensorRT applies to NVIDIA GPUs from the RTX 20 / GTX 16 series on only; other GPUs use the
-  // built-in DirectML engine. Selected by default on NVIDIA: optional on RTX 30 series and newer
-  // (CUDA runs without it, on its built-in kernels), needed for CUDA on RTX 20 / GTX 16 series.
-  CompPage.Values[1] := HasNvidia;
+  // built-in DirectML engine. Selected by default where CUDA needs it (RTX 20 / GTX 16 series);
+  // optional and unselected on RTX 30 series and newer (the built-in CUDA kernels run every default
+  // model), unless the install being upgraded has it (TensorRtDefault, CurPageChanged).
+  CompPage.Values[1] := HasNvidia and not NativeGpu;
   CompPage.CheckListBox.ItemEnabled[1] := HasNvidia;
 end;
 
@@ -219,15 +220,47 @@ begin
       Result := True;
 end;
 
-// The components page: TensorRT starts unticked when the install being upgraded (in the chosen
-// folder) turned it down. Read again if the folder changes.
+// Whether the install in Dir has TensorRT: components.json records trt-runtime, or its
+// inference\aji-runtime.json names the store's TensorRT pack ("trt"), or (an install from before the
+// store) the inference folder has TensorRT's library.
+function TensorRtInstalledIn(Dir: String): Boolean;
+var
+  Raw: AnsiString;
+  S: String;
+begin
+  Result := FileExists(AddBackslash(Dir) + 'inference\nvinfer_11.dll');
+  if (not Result) and LoadStringFromFile(AddBackslash(Dir) + 'components.json', Raw) then
+  begin
+    S := String(Raw);
+    StringChangeEx(S, ' ', '', True);
+    Result := Pos('"trt-runtime":', S) > 0;
+  end;
+  if (not Result) and LoadStringFromFile(AddBackslash(Dir) + 'inference\aji-runtime.json', Raw) then
+  begin
+    S := String(Raw);
+    StringChangeEx(S, ' ', '', True);
+    Result := Pos('"trt":"', S) > 0;
+  end;
+end;
+
+// The TensorRT box's default for the install in Dir (Declined read for it): on with an NVIDIA GPU that
+// needs it (RTX 20 / GTX 16 series alone), off on RTX 30 series and newer (the built-in CUDA kernels
+// run every default model) unless that install already has TensorRT, and off where it was turned down.
+function TensorRtDefault(Dir: String): Boolean;
+begin
+  Result := HasNvidia and not Declined and ((not NativeGpu) or TensorRtInstalledIn(Dir));
+end;
+
+// The components page: TensorRT's default for the install being upgraded (in the chosen folder):
+// unticked where it turned TensorRT down, ticked where it has TensorRT. Read again if the folder
+// changes.
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if (CurPageID = CompPage.ID) and HasNvidia and (DeclinedDir <> WizardDirValue) then
   begin
     DeclinedDir := WizardDirValue;
     Declined := InstallDeclinedTensorRt(WizardDirValue);
-    CompPage.Values[1] := not Declined;
+    CompPage.Values[1] := TensorRtDefault(WizardDirValue);
   end;
 end;
 
@@ -406,12 +439,14 @@ begin
     // Re-detect from the now-installed updater: it knows the installed version (so the matching
     // packs), and the network may be available now even if it wasn't at wizard start.
     RunRecommend(ExpandConstant('{app}\{#UpdaterExe}'));
-    // A silent install keeps the existing install's choice (DECLINED, from the updater now in place,
-    // which reads its components.json); a ticked box installs TensorRT, which takes a decline back.
-    if WizardSilent and Declined then
-      CompPage.Values[1] := False;
-    // TensorRT unselected on an NVIDIA GPU: a choice to keep, not a failed download.
-    if HasNvidia and not CompPage.Values[1] then
+    // A silent install takes the default for this install (DECLINED, from the updater now in place,
+    // which reads its components.json; a TensorRT it has; off by default on RTX 30 series and newer);
+    // a ticked box installs TensorRT, which takes a decline back.
+    if WizardSilent then
+      CompPage.Values[1] := TensorRtDefault(ExpandConstant('{app}'));
+    // TensorRT unselected where it's on by default (RTX 20 / GTX 16 series): a choice to keep, not a
+    // failed download. On RTX 30 series and newer it's off by default: nothing to remember.
+    if HasNvidia and not NativeGpu and not CompPage.Values[1] then
       DeclineTensorRt;
     failed := InstallSelectedPacks;
     WizardForm.StatusLabel.Caption := '';

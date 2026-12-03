@@ -117,6 +117,46 @@ namespace MangaJaNaiConverterGui.Tests
             Assert.Null(TensorRtChoice.AutoChange([], [], false));
         }
 
+        // What --auto installs: the packs it preselects or is asked for, minus what it leaves out.
+        static List<string> AutoInstalls(string[] include, string[] exclude, Dictionary<string, string> installed, string[] declined,
+                                         bool offByDefault, bool tensorRtRequired = false)
+        {
+            var (inc, exc) = TensorRtChoice.AutoChoices(include, exclude, Published, Rec, installed, declined, tensorRtRequired, offByDefault);
+            bool off = TensorRtChoice.Off(declined, installed, tensorRtRequired, offByDefault);
+            return Published.Where(p => (TensorRtChoice.Preselect(p, installed, Rec, off) || inc.Contains(p)) && !exc.Contains(p))
+                .Order().ToList();
+        }
+
+        // RTX 30 series and newer (the built-in CUDA kernels run every default model): TensorRT is off
+        // by default, so a fresh --auto installs only the models; RTX 20 / GTX 16 series alone: it's on.
+        [Fact]
+        public void TensorRtIsOffByDefaultWhereTheBuiltInKernelsRun()
+        {
+            Assert.Equal(["models-mangajanai"], AutoInstalls([], [], NothingInstalled, [], offByDefault: true));
+            Assert.Equal(["models-mangajanai", "trt-rtx", "trt-runtime", "trt-sm86"], AutoInstalls([], [], NothingInstalled, [], offByDefault: false));
+            // Linux with only RTX 20 / GTX 16 series: CUDA needs it, whatever was declined
+            Assert.Equal(["models-mangajanai", "trt-rtx", "trt-runtime", "trt-sm86"],
+                         AutoInstalls([], [], NothingInstalled, ["tensorrt"], offByDefault: false, tensorRtRequired: true));
+        }
+
+        // An install that has TensorRT keeps it current where it's off by default.
+        [Fact]
+        public void AnInstalledTensorRtStaysCurrentWhereItsOffByDefault()
+        {
+            var installed = new Dictionary<string, string> { ["trt-runtime"] = "1", ["models-mangajanai"] = "1" };
+            Assert.False(TensorRtChoice.Off([], installed, false, offByDefault: true));
+            Assert.Equal(["models-mangajanai", "trt-rtx", "trt-runtime", "trt-sm86"], AutoInstalls([], [], installed, [], offByDefault: true));
+        }
+
+        // Asked for (--include tensorrt: setup's box, App Settings, install.sh --tensorrt), it installs
+        // where it's off by default.
+        [Fact]
+        public void IncludeTensorRtInstallsItWhereItsOffByDefault()
+        {
+            Assert.Equal(["models-mangajanai", "trt-rtx", "trt-runtime", "trt-sm86"],
+                         AutoInstalls(["tensorrt"], [], NothingInstalled, [], offByDefault: true));
+        }
+
         // Once TensorRT's runtime is installed, a decline doesn't count: its packs stay current.
         [Fact]
         public void AnInstalledRuntimeOutranksTheDecline()
@@ -158,8 +198,10 @@ namespace MangaJaNaiConverterGui.Tests
 
         // App Settings reads the updater's "native" and per-pack "declined" (older updaters have neither).
         [Theory]
-        [InlineData("""{"gpu":{"nvidia":true,"sm":"sm86","name":"RTX 3080","unsupported":"","native":true},"declined":["tensorrt"],"packs":[{"name":"trt-runtime","bytes":1,"installed":false,"recommended":true,"declined":true}]}""",
-            "not selected", "Recommended.")]
+        [InlineData("""{"gpu":{"nvidia":true,"sm":"sm86","name":"RTX 3080","unsupported":"","native":true},"declined":["tensorrt"],"packs":[{"name":"trt-runtime","bytes":1,"installed":false,"recommended":false,"optional":true,"declined":true}]}""",
+            "not selected", "Optional.")]
+        [InlineData("""{"gpu":{"nvidia":true,"sm":"sm86","name":"RTX 3080","unsupported":"","native":true},"packs":[{"name":"trt-runtime","bytes":1,"installed":false,"recommended":false,"optional":true}]}""",
+            "optional", "Optional.")]
         [InlineData("""{"gpu":{"nvidia":true,"sm":"sm75","name":"RTX 2080","unsupported":"","native":false},"packs":[{"name":"trt-runtime","bytes":1,"installed":false,"recommended":true}]}""",
             "recommended", "Required for")]
         public async Task AppSettingsShowsTheTensorRtChoice(string json, string state, string description)

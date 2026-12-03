@@ -153,11 +153,13 @@ namespace MangaJaNaiConverterGui.Tests
         public void ADeclinedTensorRtPackIsNotSelected()
         {
             Assert.Equal("not selected", new ComponentItem("trt-runtime", 0, false, true, declined: true).StateText);
-            Assert.Equal("recommended", new ComponentItem("trt-runtime", 0, false, true).StateText);
+            Assert.Equal("optional", new ComponentItem("trt-runtime", 0, false, false, optional: true).StateText);
+            Assert.Equal("recommended", new ComponentItem("trt-runtime", 0, false, true, tensorRtRequired: true).StateText);
+            Assert.Equal("recommended", new ComponentItem("models-mangajanai", 0, false, true).StateText);
             Assert.Equal("installed", new ComponentItem("trt-runtime", 0, true, true, declined: true).StateText);
             Assert.Equal("available", new ComponentItem("trt-rtx", 0, false, false, declined: true).StateText);
             Assert.StartsWith("Required for", new ComponentItem("trt-runtime", 0, false, true, tensorRtRequired: true).Description);
-            Assert.StartsWith("Recommended.", new ComponentItem("trt-runtime", 0, false, true).Description);
+            Assert.StartsWith("Optional.", new ComponentItem("trt-runtime", 0, false, true).Description);
         }
 
         // trt-rtx is listed on any NVIDIA machine (recommended or not), so it can be installed anywhere.

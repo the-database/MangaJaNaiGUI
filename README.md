@@ -8,7 +8,7 @@ Formerly MangaJaNaiConverterGui. This project provides a Windows and Linux GUI f
 
 
 ## Instructions
-Download and run `MangaJaNaiGUI-Setup-<version>.exe` from the [latest release](https://github.com/the-database/MangaJaNaiGUI/releases/latest). It installs for your user only, so no administrator rights are needed. Setup downloads the upscaling components for your GPU and the default models. TensorRT is optional on GeForce RTX 30 series and newer: you can unselect it in setup, or add or remove it later in App Settings > Components. Then select your input file or folder, choose your upscale settings, and click Upscale.
+Download and run `MangaJaNaiGUI-Setup-<version>.exe` from the [latest release](https://github.com/the-database/MangaJaNaiGUI/releases/latest). It installs for your user only, so no administrator rights are needed. Setup downloads the upscaling components for your GPU and the default models. TensorRT is optional on GeForce RTX 30 series and newer and unselected by default there: the default models all run on the built-in CUDA kernels, so it's only needed for custom models they can't run. Select it in setup or add it later in App Settings > Components if you need it; an install that already has it keeps it. Then select your input file or folder, choose your upscale settings, and click Upscale.
 
 With **Auto Update** on (App Settings), updates download in the background and install when you close the app.
 
@@ -16,14 +16,14 @@ The portable zip (`MangaJaNaiGUI-full-package-<version>.zip`) keeps the TensorRT
 
 ### Linux
 Download either the AppImage or the `linux-x64.tar.gz` from the [latest release](https://github.com/the-database/MangaJaNaiGUI/releases/latest). An NVIDIA GPU and driver are required; Linux runs the CUDA backend only.
-- **Tarball**: extract it anywhere and run `./install.sh` from inside the extracted folder (`./install.sh --no-tensorrt` to leave TensorRT out on RTX 30 series and newer). This adds a menu entry and installs the components for your GPU. The folder stays in place and updates itself in-app.
-- **AppImage**: make it executable and run it. Run it once with `--install` to add a menu entry. The components for your GPU download on first launch into `~/.local/share/MangaJaNaiGUI`. Run it with `--no-tensorrt` to leave TensorRT out (RTX 30 series and newer), or `--tensorrt` to bring it back.
+- **Tarball**: extract it anywhere and run `./install.sh` from inside the extracted folder (on RTX 30 series and newer TensorRT is off by default: `./install.sh --tensorrt` adds it, `./install.sh --no-tensorrt` keeps it out). This adds a menu entry and installs the components for your GPU. The folder stays in place and updates itself in-app.
+- **AppImage**: make it executable and run it. Run it once with `--install` to add a menu entry. The components for your GPU download on first launch into `~/.local/share/MangaJaNaiGUI`. On RTX 30 series and newer TensorRT is off by default: run it with `--tensorrt` to add it, or `--no-tensorrt` to leave it out again.
 
 Settings, your models and TensorRT engines are kept in `~/.config/MangaJaNaiConverterGui`.
 
 ### Requirements
 - An NVIDIA GeForce RTX 20 / GTX 16 series or newer GPU for the **CUDA** backend (fastest), or any DirectX 12 GPU (NVIDIA, AMD, Intel) for the **DirectML** backend. Choose one in App Settings; **Auto** picks CUDA when it can run, else DirectML.
-- CUDA runs most models on built-in CUDA kernels, with no engine to build. Models those can't run use TensorRT engines (the **Engine fallback** setting: Auto, TensorRT or TensorRT-RTX). On RTX 30 series and newer, TensorRT is optional: without it, those models run on DirectML under Auto, and fail under CUDA. RTX 20 / GTX 16 series GPUs need TensorRT for CUDA.
+- CUDA runs most models on built-in CUDA kernels, with no engine to build. Models those can't run use TensorRT engines (the **Engine fallback** setting: Auto, TensorRT or TensorRT-RTX). On RTX 30 series and newer, TensorRT is optional and off by default (only custom models need it): without it, those models run on DirectML under Auto, and fail under CUDA. RTX 20 / GTX 16 series GPUs need TensorRT for CUDA.
 - TensorRT builds an engine for each model and tile size the first time it is used, which takes a few minutes. Later upscales reuse it. **TensorRT-RTX** builds its engines in seconds instead. Its output is equivalent to TensorRT's but not bit-identical, and it falls back to TensorRT when it can't start or can't build a model's engine, with a warning in the status bar.
 - There's no CPU backend.
 

@@ -1414,9 +1414,11 @@ namespace MangaJaNaiConverterGui.ViewModels
                 foreach (var p in (Newtonsoft.Json.Linq.JArray?)root["packs"] ?? [])
                 {
                     // declined: a recommended TensorRT pack the user turned down
+                    // optional: matched to this GPU but off by default (TensorRT on RTX 30 series and newer)
                     packs.Add(new ComponentItem((string?)p["name"] ?? "", (long?)p["bytes"] ?? 0,
                         (bool?)p["installed"] ?? false, (bool?)p["recommended"] ?? false,
-                        declined: (bool?)p["declined"] ?? false, tensorRtRequired: nvidia && !native));
+                        declined: (bool?)p["declined"] ?? false, tensorRtRequired: nvidia && !native,
+                        optional: (bool?)p["optional"] ?? false));
                 }
                 _allComponents = packs;
                 _gpuNvidia = nvidia;
@@ -1465,7 +1467,7 @@ namespace MangaJaNaiConverterGui.ViewModels
         {
             var directMl = BackendIsDirectMl;
             Components = new AvaloniaList<ComponentItem>(
-                _allComponents.Where(c => ComponentItem.IsShown(c.Name, c.Installed, c.Recommended, _gpuNvidia, directMl)));
+                _allComponents.Where(c => ComponentItem.IsShown(c.Name, c.Installed, c.Recommended || c.Optional, _gpuNvidia, directMl)));
         }
 
         // TensorRT's runtime comes with the builder packs this GPU needs (and TensorRT-RTX where it's
@@ -2907,9 +2909,12 @@ namespace MangaJaNaiConverterGui.ViewModels
 
     // A downloadable component pack, surfaced in the App Settings component manager. declined: a
     // recommended TensorRT pack the user turned down (the updater leaves it out). tensorRtRequired:
-    // CUDA needs TensorRT on this PC's NVIDIA GPU (RTX 20 / GTX 16 series).
-    public class ComponentItem(string name, long bytes, bool installed, bool recommended, bool declined = false, bool tensorRtRequired = false)
+    // CUDA needs TensorRT on this PC's NVIDIA GPU (RTX 20 / GTX 16 series). optional: matched to this
+    // PC's GPU but off by default (TensorRT on RTX 30 series and newer), so listed, not recommended.
+    public class ComponentItem(string name, long bytes, bool installed, bool recommended, bool declined = false, bool tensorRtRequired = false,
+                               bool optional = false)
     {
+        public bool Optional { get; } = optional;
         public string Name { get; } = name;
         public long Bytes { get; } = bytes;
         public bool Installed { get; } = installed;
@@ -2956,8 +2961,8 @@ namespace MangaJaNaiConverterGui.ViewModels
                 ? "Required for NVIDIA upscaling on this GPU (RTX 20 / GTX 16 series). Without it, upscaling uses DirectML."
                 : "Required for upscaling on this GPU (RTX 20 / GTX 16 series).",
             TensorRtRuntimePack => UpscaleBackends.DirectMlAvailable
-                ? "Recommended. CUDA runs the models its built-in kernels can't on TensorRT engines. Without it, those models fail (with Auto, they run on DirectML)."
-                : "Recommended. CUDA runs the models its built-in kernels can't on TensorRT engines. Without it, those models fail.",
+                ? "Optional. Only needed for custom models the built-in CUDA kernels can't run. Without it, those models fail (with Auto, they run on DirectML)."
+                : "Optional. Only needed for custom models the built-in CUDA kernels can't run. Without it, those models fail.",
             TensorRtRtxPack => "TensorRT-RTX engines for CUDA, installed with TensorRT on RTX 20 / GTX 16 series and newer. It builds engines in seconds instead of a TensorRT build's few minutes and upscales faster; output is equivalent to TensorRT's, though not bit-identical. CUDA's Auto engine fallback uses it on those GPUs, and falls back to TensorRT if it can't run.",
             "trt-ptx" => "Fallback kernels for NVIDIA GPUs without a dedicated kernel pack. The first engine build is slower.",
             ModelVariants.MangaJaNaiPack => "The default models for grayscale manga pages, one per source resolution.",
@@ -2982,8 +2987,10 @@ namespace MangaJaNaiConverterGui.ViewModels
         };
 
         public string SizeText => $"{Bytes / 1048576} MB";
-        // "not selected": a pack the TensorRT choice would install, turned down; others stay "available"
-        public string StateText => Installed ? "installed" : Declined && Recommended ? "not selected" : Recommended ? "recommended" : "available";
+        // "not selected": a pack the TensorRT choice would install, turned down; "optional": one off by
+        // default (TensorRT on RTX 30 series and newer); others stay "available"
+        public string StateText => Installed ? "installed" : Declined && (Recommended || Optional) ? "not selected"
+            : Recommended ? "recommended" : Optional ? "optional" : "available";
         public bool CanInstall => !Installed;
         public bool CanRemove => Installed;
     }
