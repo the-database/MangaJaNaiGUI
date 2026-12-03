@@ -507,7 +507,8 @@ namespace MangaJaNaiConverterGui.ViewModels
 
         // libaji's native GPU kernels (RTX 30 and newer) for the models that have them, instead of
         // TensorRT engines. On by default; off runs the backend with AJI_NATIVE=off, so every model
-        // uses TensorRT. DirectML ignores it.
+        // uses TensorRT. DirectML ignores it, and so does CUDA without TensorRT (the built-in kernels
+        // are all it has there), so it's disabled then.
         private bool _useNativeKernels = true;
         [DataMember]
         public bool UseNativeKernels
@@ -516,9 +517,12 @@ namespace MangaJaNaiConverterGui.ViewModels
             set => this.RaiseAndSetIfChanged(ref _useNativeKernels, value);
         }
 
-        // Which inference backend upscales: Auto (TensorRT-RTX where its component is installed, then
-        // TensorRT when it can run, else DirectML), TensorRT, TensorRT-RTX or DirectML. See
-        // UpscaleBackends.
+        public bool NativeKernelsSettingEnabled => !Upscaling && !CudaNativeOnly;
+
+        // Which inference backend upscales: Auto (CUDA where an NVIDIA GPU can run it, else DirectML),
+        // CUDA or DirectML. See UpscaleBackends. The backends saved before CUDA load as CUDA with that
+        // engine fallback (TensorRT, TensorRT-RTX) and are saved as CUDA from then on; an older version
+        // reads CUDA as Auto. A value from a newer version is kept as it is, and reads as Auto.
         private string _upscaleBackend = UpscaleBackends.Auto;
         [DataMember]
         public string UpscaleBackend
@@ -526,22 +530,50 @@ namespace MangaJaNaiConverterGui.ViewModels
             get => _upscaleBackend;
             set
             {
-                this.RaiseAndSetIfChanged(ref _upscaleBackend, value);
-                this.RaisePropertyChanged(nameof(AutoBackendSelected));
-                this.RaisePropertyChanged(nameof(TensorRtBackendSelected));
-                this.RaisePropertyChanged(nameof(TensorRtRtxBackendSelected));
-                this.RaisePropertyChanged(nameof(DirectMlBackendSelected));
+                var (backend, fallback) = UpscaleBackends.Migrate(value);
+                if (fallback is not null)
+                {
+                    CudaFallback = fallback;
+                }
+                this.RaiseAndSetIfChanged(ref _upscaleBackend, backend);
+                RaiseBackendChoiceChanged();
             }
         }
 
+        // CUDA's engines for the models its built-in kernels can't run (App Settings' Engine fallback
+        // row under CUDA, Windows): Auto (TensorRT-RTX where it's the default and installed, or where
+        // TensorRT isn't; else TensorRT), TensorRT or TensorRT-RTX. Auto as the backend uses Auto here.
+        // Linux has TensorRT only.
+        private string _cudaFallback = UpscaleBackends.Auto;
+        [DataMember]
+        public string CudaFallback
+        {
+            get => _cudaFallback;
+            set
+            {
+                this.RaiseAndSetIfChanged(ref _cudaFallback, value);
+                RaiseBackendChoiceChanged();
+            }
+        }
+
+        private void RaiseBackendChoiceChanged()
+        {
+            this.RaisePropertyChanged(nameof(AutoBackendSelected));
+            this.RaisePropertyChanged(nameof(CudaBackendSelected));
+            this.RaisePropertyChanged(nameof(DirectMlBackendSelected));
+            this.RaisePropertyChanged(nameof(ShowEngineFallback));
+            this.RaisePropertyChanged(nameof(FallbackAutoSelected));
+            this.RaisePropertyChanged(nameof(FallbackTensorRtSelected));
+            this.RaisePropertyChanged(nameof(FallbackTensorRtRtxSelected));
+            this.RaisePropertyChanged(nameof(CudaNoteText));
+        }
+
         public bool AutoBackendSelected => UpscaleBackends.Normalize(UpscaleBackend) == UpscaleBackends.Auto;
-        public bool TensorRtBackendSelected => UpscaleBackend == UpscaleBackends.TensorRt;
-        public bool TensorRtRtxBackendSelected => UpscaleBackend == UpscaleBackends.TensorRtRtx;
-        public bool DirectMlBackendSelected => UpscaleBackend == UpscaleBackends.DirectMl;
+        public bool CudaBackendSelected => UpscaleBackends.Normalize(UpscaleBackend) == UpscaleBackends.Cuda;
+        public bool DirectMlBackendSelected => UpscaleBackends.Normalize(UpscaleBackend) == UpscaleBackends.DirectMl;
 
         public async Task SetBackendAuto() => await SetBackend(UpscaleBackends.Auto);
-        public async Task SetBackendTensorRt() => await SetBackend(UpscaleBackends.TensorRt);
-        public async Task SetBackendTensorRtRtx() => await SetBackend(UpscaleBackends.TensorRtRtx);
+        public async Task SetBackendCuda() => await SetBackend(UpscaleBackends.Cuda);
         public async Task SetBackendDirectMl() => await SetBackend(UpscaleBackends.DirectMl);
 
         private async Task SetBackend(string backend)
@@ -550,8 +582,62 @@ namespace MangaJaNaiConverterGui.ViewModels
             await RefreshDevices();
         }
 
+        // The Engine fallback row: under CUDA, on Windows (where there's a choice).
+        public bool ShowEngineFallback => CudaBackendSelected && UpscaleBackends.TensorRtRtxAvailable;
+        public bool FallbackAutoSelected => UpscaleBackends.NormalizeFallback(CudaFallback) == UpscaleBackends.Auto;
+        public bool FallbackTensorRtSelected => UpscaleBackends.NormalizeFallback(CudaFallback) == UpscaleBackends.TensorRt;
+        public bool FallbackTensorRtRtxSelected => UpscaleBackends.NormalizeFallback(CudaFallback) == UpscaleBackends.TensorRtRtx;
+
+        public async Task SetFallbackAuto() => await SetFallback(UpscaleBackends.Auto);
+        public async Task SetFallbackTensorRt() => await SetFallback(UpscaleBackends.TensorRt);
+        public async Task SetFallbackTensorRtRtx() => await SetFallback(UpscaleBackends.TensorRtRtx);
+
+        private async Task SetFallback(string fallback)
+        {
+            CudaFallback = fallback;
+            await RefreshDevices();
+        }
+
+        // The engine fallback upscales use: the chosen one under CUDA, Auto's otherwise.
+        private string EffectiveFallback => CudaBackendSelected ? UpscaleBackends.NormalizeFallback(CudaFallback) : UpscaleBackends.Auto;
+
+        // What CUDA has here (TensorRT, TensorRT-RTX, the built-in kernels); fresh each time, since
+        // components change while the app runs.
+        private CudaRuntime CudaRuntime => _backendService is null
+            ? new CudaRuntime(true, false, true)
+            : new CudaRuntime(_backendService.IsTensorRtRuntimeInstalled, _backendService.IsTensorRtRtxInstalled, _backendService.IsCudaNativeAvailable);
+
+        // CUDA runs on its built-in kernels alone on the selected device: no engines for it here, on
+        // an RTX 30 series or newer GPU. A model they can't run fails (Auto on Windows: DirectML).
+        private bool _cudaNativeOnly;
+        public bool CudaNativeOnly
+        {
+            get => _cudaNativeOnly;
+            private set
+            {
+                this.RaiseAndSetIfChanged(ref _cudaNativeOnly, value);
+                this.RaisePropertyChanged(nameof(CudaNoteText));
+                this.RaisePropertyChanged(nameof(ShowCudaNote));
+                this.RaisePropertyChanged(nameof(NativeKernelsSettingEnabled));
+            }
+        }
+
+        // The selected device runs CUDA on the built-in kernels alone: it came from CUDA's own list
+        // (not TensorRT-RTX's), and has no engines with the engine fallback in use.
+        private void UpdateCudaNativeOnly() =>
+            CudaNativeOnly = _backendService is not null && _deviceIds.Length > 0 &&
+                UpscaleBackends.IsCudaCli(CliBackend) && _deviceBackend != UpscaleBackends.CliTensorRtRtx &&
+                CudaRuntime.StateOf(EffectiveFallback, SelectedComputeCapability, OperatingSystem.IsWindows()) == CudaState.NativeOnly;
+
+        // App Settings' line under the backend while CUDA runs without TensorRT.
+        public string CudaNoteText => CudaNativeOnly
+            ? UpscaleBackends.NativeOnlyNote(directMl: AutoBackendSelected && UpscaleBackends.DirectMlAvailable,
+                                             UpscaleBackends.DirectMlAvailable, UpscaleBackends.CurrentAppImageTensorRt(nativeGpu: true))
+            : "";
+        public bool ShowCudaNote => CudaNativeOnly;
+
         // The backend the device list belongs to (Auto resolves to the one it found devices on).
-        private string _deviceBackend = "tensorrt";
+        private string _deviceBackend = UpscaleBackends.CliCuda;
         private string[] _deviceIds = [];
         private string[] _deviceNames = [];
         // Each listed device's CUDA compute capability ("8.9"; null on DirectML).
@@ -581,13 +667,15 @@ namespace MangaJaNaiConverterGui.ViewModels
             }
         }
 
-        // The --backend an upscale runs with (see UpscaleBackends.UpscaleBackend).
-        private string CliBackend => UpscaleBackends.UpscaleBackend(UpscaleBackend, _deviceIds.Length > 0 ? _deviceBackend : null);
+        // The --backend an upscale runs on (see UpscaleBackends.UpscaleBackend), and the one its run
+        // is started with (UpscaleBackends.RunBackend).
+        private string CliBackend => UpscaleBackends.UpscaleBackend(UpscaleBackend, CudaFallback, _deviceIds.Length > 0 ? _deviceBackend : null);
+        private string RunCliBackend => UpscaleBackends.RunBackend(UpscaleBackend, CudaFallback, _deviceIds.Length > 0 ? _deviceBackend : null, OperatingSystem.IsWindows());
 
         private string? SelectedComputeCapability =>
             _selectedDeviceIndex >= 0 && _selectedDeviceIndex < _deviceComputeCapabilities.Length ? _deviceComputeCapabilities[_selectedDeviceIndex] : null;
 
-        // bf16 models run here: TensorRT or TensorRT-RTX on a device of compute capability 8.0+.
+        // bf16 models run here: CUDA on a device of compute capability 8.0+.
         public bool Bf16Runnable => ModelVariants.Bf16Runnable(CliBackend, SelectedComputeCapability);
 
         // Upscales run on DirectML: chosen, or what Auto found devices on.
@@ -644,6 +732,7 @@ namespace MangaJaNaiConverterGui.ViewModels
         // The backend or device changed: what runs where, and the hints that depend on it.
         private void OnBackendContextChanged()
         {
+            UpdateCudaNativeOnly();
             UpdateBackendSetupHint();
             RebuildComponents();
             ApplyModelVariants();
@@ -822,8 +911,8 @@ namespace MangaJaNaiConverterGui.ViewModels
         }
 
         // ---- backend setup check -----------------------------------------------------------------
-        // NVIDIA devices TensorRT or TensorRT-RTX can use, as Auto finds them (null until known): from
-        // Auto's own device list, or asked once in the background when DirectML is chosen.
+        // NVIDIA devices CUDA can use, as Auto finds them (null until known): from Auto's own device
+        // list, or asked once in the background when DirectML is chosen.
         private List<BackendDevice>? _nvidiaDevices;
         private string? _nvidiaDevicesBackend;
         private bool _probingNvidiaDevices;
@@ -853,10 +942,11 @@ namespace MangaJaNaiConverterGui.ViewModels
             _probingNvidiaDevices = true;
             try
             {
-                foreach (var b in UpscaleBackends.DeviceQueryOrder(UpscaleBackends.Auto, _backendService.IsTensorRtRtxInstalled)
+                var runtime = CudaRuntime;
+                foreach (var b in UpscaleBackends.DeviceQueryOrder(UpscaleBackends.Auto, UpscaleBackends.Auto, _backendService.IsTensorRtRtxInstalled)
                     .Where(b => b != UpscaleBackends.CliDirectMl))
                 {
-                    var devices = UpscaleBackends.SplitDevices(b, await ListDevices(b)).Usable;
+                    var devices = UpscaleBackends.SplitDevices(b, await ListDevices(b), runtime, UpscaleBackends.Auto, OperatingSystem.IsWindows()).Usable;
                     if (devices.Count > 0)
                     {
                         _nvidiaDevices = devices;
@@ -919,6 +1009,7 @@ namespace MangaJaNaiConverterGui.ViewModels
                 this.RaisePropertyChanged(nameof(AllowSharedStorageChanges));
                 this.RaisePropertyChanged(nameof(PauseEnabled));
                 this.RaisePropertyChanged(nameof(ContinueEnabled));
+                this.RaisePropertyChanged(nameof(NativeKernelsSettingEnabled));
             }
         }
 
@@ -1314,13 +1405,18 @@ namespace MangaJaNaiConverterGui.ViewModels
                 var sm = (string?)gpu?["sm"] ?? "";
                 // unsupported: NVIDIA GPUs too old for TensorRT, which "nvidia" leaves out (newer updaters)
                 var unsupported = (string?)gpu?["unsupported"] ?? "";
+                // native: one of the GPUs runs CUDA without TensorRT (older updaters: absent, as when
+                // TensorRT was required)
+                bool native = (bool?)gpu?["native"] ?? false;
                 GpuStatusText = GpuStatus(nvidia, gpuName, sm, unsupported, UpscaleBackends.DirectMlAvailable);
 
                 var packs = new List<ComponentItem>();
                 foreach (var p in (Newtonsoft.Json.Linq.JArray?)root["packs"] ?? [])
                 {
+                    // declined: a recommended TensorRT pack the user turned down
                     packs.Add(new ComponentItem((string?)p["name"] ?? "", (long?)p["bytes"] ?? 0,
-                        (bool?)p["installed"] ?? false, (bool?)p["recommended"] ?? false));
+                        (bool?)p["installed"] ?? false, (bool?)p["recommended"] ?? false,
+                        declined: (bool?)p["declined"] ?? false, tensorRtRequired: nvidia && !native));
                 }
                 _allComponents = packs;
                 _gpuNvidia = nvidia;
@@ -1340,20 +1436,20 @@ namespace MangaJaNaiConverterGui.ViewModels
         public static string GpuStatus(bool nvidia, string gpuName, string sm, string unsupported, bool windows)
         {
             var tooOld = unsupported == "" ? ""
-                : $"{unsupported} is too old for TensorRT (it needs an RTX 20 / GTX 16 series or newer)";
+                : $"{unsupported} is too old for CUDA (it needs an RTX 20 / GTX 16 series or newer)";
             if (nvidia)
             {
-                return tooOld == "" ? $"{gpuName} ({sm})" : $"{gpuName} ({sm}). {tooOld}, so TensorRT leaves it out.";
+                return tooOld == "" ? $"{gpuName} ({sm})" : $"{gpuName} ({sm}). {tooOld}, so CUDA leaves it out.";
             }
             if (tooOld != "")
             {
                 return windows
                     ? $"{tooOld} — using the built-in DirectML engine."
-                    : $"{tooOld}. On Linux, MangaJaNai GUI needs one (TensorRT).";
+                    : $"{tooOld}. On Linux, MangaJaNai GUI needs one (CUDA).";
             }
             return windows
                 ? "No NVIDIA GPU detected — using the built-in DirectML engine."
-                : "No NVIDIA GPU detected. On Linux, MangaJaNai GUI needs an NVIDIA GPU (TensorRT).";
+                : "No NVIDIA GPU detected. On Linux, MangaJaNai GUI needs an NVIDIA GPU (CUDA).";
         }
 
         // Every pack the updater lists, and whether it found an NVIDIA GPU (the last RefreshComponents).
@@ -1372,9 +1468,12 @@ namespace MangaJaNaiConverterGui.ViewModels
                 _allComponents.Where(c => ComponentItem.IsShown(c.Name, c.Installed, c.Recommended, _gpuNvidia, directMl)));
         }
 
+        // TensorRT's runtime comes with the builder packs this GPU needs (and TensorRT-RTX where it's
+        // the default): all of the TensorRT component at once, which also takes back a decline.
         public async Task InstallComponent(ComponentItem item)
         {
-            await RunComponentCommand(item, $"--install {item.Name}", $"Installing {item.Title}...");
+            await RunComponentCommand(item, item.Name == ComponentItem.TensorRtRuntimePack ? "--auto --include tensorrt" : $"--install {item.Name}",
+                $"Installing {item.Title}...");
         }
 
         public async Task RemoveComponent(ComponentItem item)
@@ -1458,8 +1557,9 @@ namespace MangaJaNaiConverterGui.ViewModels
                     ConsoleQueueEnqueue($"The upscaling engine is missing ({_backendService.BackendExePath}). Install it from App Settings > Components.");
                     return;
                 }
-                // TensorRT chosen with only NVIDIA GPUs too old for it: say so now, not as a failed
-                // engine build (and before asking for components that wouldn't help).
+                // CUDA chosen with only NVIDIA GPUs it can't run on (too old, or needing TensorRT,
+                // which isn't installed): say so now, not as a failed engine build (and before asking
+                // for components that wouldn't help).
                 if (_deviceIds.Length == 0 && _tooOldGpuMessage is string tooOld)
                 {
                     ConsoleQueueEnqueue(tooOld);
@@ -1475,7 +1575,7 @@ namespace MangaJaNaiConverterGui.ViewModels
                 {
                     "--settings", _backendService.AppStatePath,
                     "--aji-dir", _backendService.InferenceDirectory,
-                    "--backend", CliBackend,
+                    "--backend", RunCliBackend,
                     "--cache-dir", _backendService.EngineCacheDirectory,
                 };
                 foreach (var dir in _backendService.ModelsDirectories)
@@ -1491,6 +1591,10 @@ namespace MangaJaNaiConverterGui.ViewModels
                     args.AddRange(["--skip-written-since", since.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
                 }
                 args.AddRange(["--control", "stdin"]); // Pause
+                if (CudaNativeOnly)
+                {
+                    ConsoleQueueEnqueue(CudaNoteText);
+                }
                 ConsoleQueueEnqueue($"Upscaling with: {_backendService.BackendExePath} {string.Join(' ', args.Select(a => a.Contains(' ') ? $"\"{a}\"" : a))}");
                 var exitCode = await RunCommand(args);
 
@@ -1823,7 +1927,9 @@ namespace MangaJaNaiConverterGui.ViewModels
                                 // The line names the engine it builds: a TensorRT-RTX build takes about a
                                 // second, and after a TensorRT-RTX fallback the build is TensorRT's.
                                 // BACKEND_FALLBACK: TensorRT-RTX failed (at start, or for one model)
-                                // and the CLI runs TensorRT instead; warned about until the next run.
+                                // and the CLI runs TensorRT instead; or, without TensorRT, CUDA can't
+                                // run (a GPU that needs it) or can't run a model, and Auto runs DirectML
+                                // instead. Warned about until the next run.
                                 // NATIVE / NATIVE_UNUSED / NATIVE_OFF: whether each model runs on native
                                 // GPU kernels (NativeKernelStatus), shown until the next run.
                                 if (_nativeStatus.Take(e.Data))
@@ -1856,6 +1962,10 @@ namespace MangaJaNaiConverterGui.ViewModels
                                 {
                                     PauseReleased = true;
                                 }
+                                else if (e.Data.StartsWith("Upscaling with "))
+                                {
+                                    OnRunLine(e.Data);
+                                }
                                 outputFile.WriteLine(e.Data); // Write the output to the log file
                                 ConsoleQueueEnqueue(e.Data);
                                 Debug.WriteLine(e.Data);
@@ -1874,8 +1984,9 @@ namespace MangaJaNaiConverterGui.ViewModels
             }
         }
 
-        // The CLI's last TensorRT-RTX fallback this run ("TensorRT-RTX failed (...); using TensorRT
-        // instead"): a warning in the status bar, the full line as its tooltip.
+        // The CLI's last backend fallback this run ("TensorRT-RTX failed (...); using TensorRT
+        // instead", "CUDA failed for <model> (...); using DirectML for it"): a warning in the status
+        // bar (BackendFallbackSummary), the full line as its tooltip.
         private string _backendFallbackText = string.Empty;
         public string BackendFallbackText
         {
@@ -1884,8 +1995,11 @@ namespace MangaJaNaiConverterGui.ViewModels
             {
                 this.RaiseAndSetIfChanged(ref _backendFallbackText, value);
                 this.RaisePropertyChanged(nameof(ShowBackendFallback));
+                this.RaisePropertyChanged(nameof(BackendFallbackSummary));
             }
         }
+
+        public string BackendFallbackSummary => UpscaleBackends.BackendFallbackSummary(BackendFallbackText);
 
         public bool ShowBackendFallback => !string.IsNullOrEmpty(BackendFallbackText);
 
@@ -1942,7 +2056,8 @@ namespace MangaJaNaiConverterGui.ViewModels
         // the backend for engine builds, inherits).
         private void SetBackendEnvironment(ProcessStartInfo startInfo)
         {
-            UpscaleBackends.ApplyNativeKernels(startInfo.Environment, UseNativeKernels);
+            // without TensorRT the built-in kernels are all CUDA has: off would change nothing
+            UpscaleBackends.ApplyNativeKernels(startInfo.Environment, UseNativeKernels || CudaNativeOnly);
             if (OperatingSystem.IsWindows())
             {
                 return;
@@ -2007,19 +2122,20 @@ namespace MangaJaNaiConverterGui.ViewModels
             }
         }
 
-        // Fill the device list for the chosen backend (Auto: TensorRT-RTX's devices if its component
-        // is installed, else TensorRT's if it can run here, else DirectML's; TensorRT-RTX: its own,
-        // else TensorRT's), keeping the user's device while it's still there. NVIDIA GPUs too old for
-        // TensorRT aren't TensorRT or TensorRT-RTX devices, so Auto goes on to DirectML for them.
+        // Fill the device list for the chosen backend (UpscaleBackends.DeviceQueryOrder: CUDA's
+        // devices, Auto then DirectML's), keeping the user's device while it's still there. NVIDIA
+        // GPUs CUDA can't run on (too old, or needing TensorRT, which isn't installed) aren't CUDA
+        // devices, so Auto goes on to DirectML for them.
         public async Task RefreshDevices()
         {
-            var backends = UpscaleBackends.DeviceQueryOrder(UpscaleBackend, _backendService.IsTensorRtRtxInstalled);
+            var backends = UpscaleBackends.DeviceQueryOrder(UpscaleBackend, EffectiveFallback, _backendService.IsTensorRtRtxInstalled);
+            var runtime = CudaRuntime;
             List<BackendDevice> devices = [];
             List<BackendDevice> tooOld = [];
             var backend = backends[0];
             foreach (var b in backends)
             {
-                var (usable, old) = UpscaleBackends.SplitDevices(b, await ListDevices(b));
+                var (usable, old) = UpscaleBackends.SplitDevices(b, await ListDevices(b), runtime, EffectiveFallback, OperatingSystem.IsWindows());
                 devices = usable;
                 tooOld.AddRange(old.Where(o => !tooOld.Any(t => t.Id == o.Id)));
                 backend = b;
@@ -2031,22 +2147,29 @@ namespace MangaJaNaiConverterGui.ViewModels
             UseDeviceList(backend, devices, tooOld);
         }
 
-        // Why no device can upscale, when that's NVIDIA GPUs too old for the chosen TensorRT or
-        // TensorRT-RTX (the last UseDeviceList); an upscale then stops with it.
+        // Why no device can upscale, when that's NVIDIA GPUs CUDA can't run on while CUDA is chosen
+        // (the last UseDeviceList); an upscale then stops with it.
         private string? _tooOldGpuMessage;
 
         // The devices `backend` listed (the last one asked, if none did): the device list, the
-        // device, and everything that depends on the backend and device. tooOld: the NVIDIA GPUs the
-        // TensorRT backends listed that are too old for them (any in devices are moved there too).
+        // device, and everything that depends on the backend and device. tooOld: the NVIDIA GPUs
+        // CUDA's lists had that it can't run on (any in devices are moved there too).
         public void UseDeviceList(string backend, List<BackendDevice> devices, List<BackendDevice>? tooOld = null)
         {
-            var split = UpscaleBackends.SplitDevices(backend, devices);
+            var windows = OperatingSystem.IsWindows();
+            var runtime = CudaRuntime;
+            var fallback = EffectiveFallback;
+            var split = UpscaleBackends.SplitDevices(backend, devices, runtime, fallback, windows);
             devices = split.Usable;
-            tooOld = [.. tooOld ?? [], .. split.TooOld];
-            _tooOldGpuMessage = devices.Count == 0 ? UpscaleBackends.TooOldGpuMessage(UpscaleBackend, tooOld) : null;
+            tooOld = [.. tooOld ?? [], .. split.Unusable];
+            _tooOldGpuMessage = devices.Count == 0
+                ? UpscaleBackends.UnusableGpuMessage(UpscaleBackend, fallback, tooOld, runtime, windows,
+                    UpscaleBackends.CurrentAppImageTensorRt(nativeGpu: tooOld.Any(d =>
+                        GpuSupport.ParseComputeCapability(d.ComputeCapability) is { } cc && cc.CompareTo(GpuSupport.NativeMinComputeCapability) >= 0)))
+                : null;
 
             // Auto's list is the NVIDIA devices the setup check (UpdateBackendSetupHint) needs: what
-            // TensorRT-RTX or TensorRT found, or none if it came down to DirectML.
+            // CUDA found, or none if it came down to DirectML.
             if (UpscaleBackends.Normalize(UpscaleBackend) == UpscaleBackends.Auto)
             {
                 var nvidia = backend != UpscaleBackends.CliDirectMl && devices.Count > 0;
@@ -2076,14 +2199,15 @@ namespace MangaJaNaiConverterGui.ViewModels
             {
                 _refreshingDevices = false;
             }
-            var upscaleBackend = UpscaleBackends.UpscaleBackend(UpscaleBackend, devices.Count > 0 ? backend : null);
-            DeviceStatusText = _tooOldGpuMessage ?? MissingBackendComponents() ?? (devices.Count == 0
+            var upscaleBackend = UpscaleBackends.UpscaleBackend(UpscaleBackend, CudaFallback, devices.Count > 0 ? backend : null);
+            DeviceStatusText = _listedStatusText = _tooOldGpuMessage ?? MissingBackendComponents() ?? (devices.Count == 0
                 ? UpscaleBackends.DirectMlAvailable
-                    ? "No compatible GPU found. MangaJaNai GUI needs an NVIDIA GPU (TensorRT) or a DirectX 12 GPU (DirectML)."
-                    : "No compatible GPU found. On Linux, MangaJaNai GUI needs an NVIDIA GPU (TensorRT) and its driver."
-                : upscaleBackend == UpscaleBackends.CliTensorRtRtx
-                    ? "Using TensorRT-RTX. If it can't run on this GPU, TensorRT is used instead."
-                    : $"Using {UpscaleBackends.DisplayName(upscaleBackend)}.");
+                    ? "No compatible GPU found. MangaJaNai GUI needs an NVIDIA GPU (CUDA) or a DirectX 12 GPU (DirectML)."
+                    : "No compatible GPU found. On Linux, MangaJaNai GUI needs an NVIDIA GPU (CUDA) and its driver."
+                : AutoBackendSelected && upscaleBackend == UpscaleBackends.CliDirectMl &&
+                  UpscaleBackends.AutoDirectMlNote(tooOld, runtime, fallback, windows) is string note
+                    ? note
+                    : UpscaleBackends.UsingText(upscaleBackend));
 
             OnBackendContextChanged();
             if (UpscaleBackends.Normalize(UpscaleBackend) == UpscaleBackends.DirectMl && _nvidiaDevices is null)
@@ -2092,9 +2216,24 @@ namespace MangaJaNaiConverterGui.ViewModels
             }
         }
 
+        // DeviceStatusText as the device list set it (a run may say otherwise: OnRunLine).
+        private string _listedStatusText = string.Empty;
+
+        // The CLI's "Upscaling with <backend> on <GPU>" line: under Auto (run as --backend auto), the
+        // CLI may start on DirectML though CUDA listed the devices; App Settings then says so, until
+        // a run starts on CUDA again or the device list is refreshed.
+        public void OnRunLine(string line)
+        {
+            if (UpscaleBackends.RunLine(line) is not var (backend, gpu) || _deviceIds.Length == 0)
+            {
+                return;
+            }
+            DeviceStatusText = UpscaleBackends.RunBackendText(_deviceBackend, backend, gpu) ?? _listedStatusText;
+        }
+
         // The components the chosen backend needs that aren't installed, as a message; null if none.
         private string? MissingBackendComponents() =>
-            UpscaleBackends.MissingComponentsMessage(UpscaleBackend, _backendService.IsTensorRtRtxInstalled, _backendService.IsTensorRtRuntimeInstalled);
+            UpscaleBackends.MissingComponentsMessage(UpscaleBackend, CudaFallback, _backendService.IsTensorRtRtxInstalled);
 
         private string _deviceStatusText = string.Empty;
         public string DeviceStatusText
@@ -2766,13 +2905,19 @@ namespace MangaJaNaiConverterGui.ViewModels
         }
     }
 
-    // A downloadable component pack, surfaced in the App Settings component manager.
-    public class ComponentItem(string name, long bytes, bool installed, bool recommended)
+    // A downloadable component pack, surfaced in the App Settings component manager. declined: a
+    // recommended TensorRT pack the user turned down (the updater leaves it out). tensorRtRequired:
+    // CUDA needs TensorRT on this PC's NVIDIA GPU (RTX 20 / GTX 16 series).
+    public class ComponentItem(string name, long bytes, bool installed, bool recommended, bool declined = false, bool tensorRtRequired = false)
     {
         public string Name { get; } = name;
         public long Bytes { get; } = bytes;
         public bool Installed { get; } = installed;
         public bool Recommended { get; } = recommended;
+        public bool Declined { get; } = declined;
+        public bool TensorRtRequired { get; } = tensorRtRequired;
+
+        public const string TensorRtRuntimePack = "trt-runtime";
 
         // The TensorRT-RTX backend: recommended (so installed by setup and --auto) on RTX 30-series and
         // newer, and available to install on any other NVIDIA GPU.
@@ -2792,7 +2937,7 @@ namespace MangaJaNaiConverterGui.ViewModels
 
         public static string TitleOf(string name) => name switch
         {
-            "trt-runtime" => "TensorRT runtime",
+            TensorRtRuntimePack => "TensorRT engines",
             TensorRtRtxPack => "TensorRT-RTX",
             "trt-ptx" => "TensorRT kernels: other NVIDIA GPUs",
             ModelVariants.MangaJaNaiPack => "MangaJaNai models (grayscale manga)",
@@ -2807,14 +2952,17 @@ namespace MangaJaNaiConverterGui.ViewModels
 
         public string Description => Name switch
         {
-            "trt-runtime" => UpscaleBackends.DirectMlAvailable
-                ? "The fastest upscaling engine, for NVIDIA GPUs. Without it, upscaling uses the slower DirectML engine. TensorRT-RTX needs it too."
-                : "The upscaling engine, for NVIDIA GPUs.",
-            TensorRtRtxPack => "The fastest NVIDIA backend, installed by default on RTX 20 / GTX 16 series and newer. It builds engines in seconds instead of a TensorRT build's few minutes and upscales faster; output is equivalent to TensorRT's, though not bit-identical. Auto uses it when it's installed. Needs the TensorRT runtime, which it falls back to if it can't run.",
+            TensorRtRuntimePack when TensorRtRequired => UpscaleBackends.DirectMlAvailable
+                ? "Required for NVIDIA upscaling on this GPU (RTX 20 / GTX 16 series). Without it, upscaling uses DirectML."
+                : "Required for upscaling on this GPU (RTX 20 / GTX 16 series).",
+            TensorRtRuntimePack => UpscaleBackends.DirectMlAvailable
+                ? "Recommended. CUDA runs the models its built-in kernels can't on TensorRT engines. Without it, those models fail (with Auto, they run on DirectML)."
+                : "Recommended. CUDA runs the models its built-in kernels can't on TensorRT engines. Without it, those models fail.",
+            TensorRtRtxPack => "TensorRT-RTX engines for CUDA, installed with TensorRT on RTX 20 / GTX 16 series and newer. It builds engines in seconds instead of a TensorRT build's few minutes and upscales faster; output is equivalent to TensorRT's, though not bit-identical. CUDA's Auto engine fallback uses it on those GPUs, and falls back to TensorRT if it can't run.",
             "trt-ptx" => "Fallback kernels for NVIDIA GPUs without a dedicated kernel pack. The first engine build is slower.",
             ModelVariants.MangaJaNaiPack => "The default models for grayscale manga pages, one per source resolution.",
             ModelVariants.IllustrationJaNaiPack => "The default models for color pages and illustrations. The larger DAT2 and HAT models come separately, in the version that suits your GPU.",
-            ModelVariants.IllustrationJaNaiBf16Pack => "Faster versions of the DAT2 and HAT models for NVIDIA RTX 30-series and newer, used with the TensorRT and TensorRT-RTX backends.",
+            ModelVariants.IllustrationJaNaiBf16Pack => "Faster versions of the DAT2 and HAT models for NVIDIA RTX 30-series and newer, used with CUDA.",
             ModelVariants.IllustrationJaNaiFp32Pack => UpscaleBackends.DirectMlAvailable
                 ? "The DAT2 and HAT models for DirectML and older NVIDIA GPUs (RTX 20 / GTX 16 series and older)."
                 : "The DAT2 and HAT models for older NVIDIA GPUs (RTX 20 / GTX 16 series and older).",
@@ -2834,7 +2982,8 @@ namespace MangaJaNaiConverterGui.ViewModels
         };
 
         public string SizeText => $"{Bytes / 1048576} MB";
-        public string StateText => Installed ? "installed" : Recommended ? "recommended" : "available";
+        // "not selected": a pack the TensorRT choice would install, turned down; others stay "available"
+        public string StateText => Installed ? "installed" : Declined && Recommended ? "not selected" : Recommended ? "recommended" : "available";
         public bool CanInstall => !Installed;
         public bool CanRemove => Installed;
     }

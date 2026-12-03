@@ -16,10 +16,12 @@ namespace MangaJaNaiConverterGui.Services
         string BackendExePath { get; }
         bool IsBackendInstalled { get; }
 
-        // The TensorRT-RTX backend (the trt-rtx component) and the TensorRT runtime (trt-runtime),
-        // which TensorRT-RTX needs as well (its CUDA runtime, and TensorRT for the fallback).
+        // What the CUDA backend has: the TensorRT-RTX engines (the trt-rtx component, Windows), the
+        // TensorRT runtime (trt-runtime), and libaji's built-in CUDA kernels (aji_cuda), which run
+        // without either on RTX 30 series and newer GPUs.
         bool IsTensorRtRtxInstalled { get; }
         bool IsTensorRtRuntimeInstalled { get; }
+        bool IsCudaNativeAvailable { get; }
 
         // Models the user added (shown first) and the default models: the shared pack store's model
         // packs (inference/aji-runtime.json "models"), and the models folder an install from before the

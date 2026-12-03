@@ -178,11 +178,11 @@ namespace MangaJaNaiConverterGui.Services
                 string.Equals(Resolve(m, installed, bf16Runnable, directMl).Model, m, StringComparison.OrdinalIgnoreCase))
             .ToList();
 
-        // Whether bf16 models run: TensorRT or TensorRT-RTX (mangajanai_upscale's --backend names) on
-        // a GPU of compute capability 8.0 or newer (RTX 30-series and newer). DirectML and Turing
-        // can't; an unknown backend or GPU counts as can't.
+        // Whether bf16 models run: CUDA, with any engine fallback (mangajanai_upscale's --backend
+        // names cuda, tensorrt, tensorrt-rtx) on a GPU of compute capability 8.0 or newer (RTX
+        // 30-series and newer). DirectML and Turing can't; an unknown backend or GPU counts as can't.
         public static bool Bf16Runnable(string? cliBackend, string? computeCapability) =>
-            (cliBackend is UpscaleBackends.CliTensorRt or UpscaleBackends.CliTensorRtRtx) &&
+            UpscaleBackends.IsCudaCli(cliBackend) &&
             ComputeCapabilityMajor(computeCapability) >= 8;
 
         // "8.9" -> 8, "12.0" -> 12; null for null or anything else.

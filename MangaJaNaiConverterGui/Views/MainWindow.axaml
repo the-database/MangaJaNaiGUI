@@ -299,11 +299,13 @@
                          Width="220"
                          IsVisible="{Binding ShowArchiveProgressBar}" />
 
-            <!-- TensorRT-RTX fell back to TensorRT this run (the CLI's BACKEND_FALLBACK line) -->
+            <!-- A backend fell back this run (the CLI's BACKEND_FALLBACK line): TensorRT-RTX to TensorRT,
+                 or CUDA without TensorRT to DirectML -->
             <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="4" Margin="10,0,0,0" VerticalAlignment="Center"
                         IsVisible="{Binding ShowBackendFallback}" ToolTip.Tip="{Binding BackendFallbackText}">
               <materialIcons:MaterialIcon Kind="Alert" Width="12" Height="12" Foreground="{DynamicResource SystemFillColorCautionBrush}" />
-              <TextBlock FontSize="10" VerticalAlignment="Center" Foreground="{DynamicResource SystemFillColorCautionBrush}" Text="TensorRT-RTX failed; using TensorRT" />
+              <TextBlock FontSize="10" VerticalAlignment="Center" MaxWidth="360" TextTrimming="CharacterEllipsis"
+                         Foreground="{DynamicResource SystemFillColorCautionBrush}" Text="{Binding BackendFallbackSummary}" />
             </StackPanel>
 
             <!-- Whether this run's models ran on native GPU kernels (the CLI's NATIVE lines) -->
@@ -913,18 +915,32 @@
                 <ContentControl Classes="hint" Content="Backend">
                   <ToolTip.Tip>
                     <StackPanel Spacing="6">
-                      <TextBlock IsVisible="{x:Static services:UpscaleBackends.DirectMlAvailable}" TextWrapping="Wrap" xml:space="preserve"><Bold>Auto</Bold>: TensorRT-RTX if its component is installed (by default on RTX 20 / GTX 16 series and newer), else TensorRT on an NVIDIA GPU it supports, otherwise DirectML.</TextBlock>
-                      <TextBlock IsVisible="{x:Static services:UpscaleBackends.TensorRtOnly}" TextWrapping="Wrap" xml:space="preserve"><Bold>Auto</Bold>: TensorRT, the backend on Linux.</TextBlock>
-                      <TextBlock TextWrapping="Wrap" xml:space="preserve"><Bold>TensorRT</Bold>: NVIDIA GPUs from the RTX 20 / GTX 16 series on only. Builds an engine for each model and tile size the first time it's used, which takes a few minutes.</TextBlock>
-                      <TextBlock IsVisible="{x:Static services:UpscaleBackends.TensorRtRtxAvailable}" TextWrapping="Wrap" xml:space="preserve"><Bold>TensorRT-RTX</Bold>: fastest, NVIDIA GPUs from the RTX 20 / GTX 16 series on only. Builds its engines in seconds instead of minutes, and upscales faster than TensorRT. Output is equivalent to TensorRT's but not bit-identical. Falls back to TensorRT if TensorRT-RTX can't run. Needs the TensorRT-RTX and TensorRT runtime components (App Settings > Components), installed by default on RTX 20 / GTX 16 series and newer.</TextBlock>
-                      <TextBlock IsVisible="{x:Static services:UpscaleBackends.DirectMlAvailable}" TextWrapping="Wrap" xml:space="preserve"><Bold>DirectML</Bold>: any DirectX 12 GPU (NVIDIA, AMD, Intel). Slower than TensorRT, with no engine build.</TextBlock>
+                      <TextBlock IsVisible="{x:Static services:UpscaleBackends.DirectMlAvailable}" TextWrapping="Wrap" xml:space="preserve"><Bold>Auto</Bold>: CUDA on an NVIDIA GPU it runs on, otherwise DirectML. On a GPU without TensorRT, models the built-in CUDA kernels can't run use DirectML.</TextBlock>
+                      <TextBlock IsVisible="{x:Static services:UpscaleBackends.CudaOnly}" TextWrapping="Wrap" xml:space="preserve"><Bold>Auto</Bold>: CUDA, the backend on Linux.</TextBlock>
+                      <TextBlock TextWrapping="Wrap" xml:space="preserve"><Bold>CUDA</Bold>: NVIDIA GPUs. Runs the models it can on built-in CUDA kernels (RTX 30 series and newer), and the rest on TensorRT engines, built the first time a model and tile size are used. Without the TensorRT component, RTX 30 series and newer GPUs run only the models the built-in kernels can, and RTX 20 / GTX 16 series GPUs can't use CUDA.</TextBlock>
+                      <TextBlock IsVisible="{x:Static services:UpscaleBackends.DirectMlAvailable}" TextWrapping="Wrap" xml:space="preserve"><Bold>DirectML</Bold>: any DirectX 12 GPU (NVIDIA, AMD, Intel). Slower than CUDA, with no engine build.</TextBlock>
                     </StackPanel>
                   </ToolTip.Tip>
                 </ContentControl>
                 <ToggleButton IsChecked="{Binding AutoBackendSelected, Mode=OneWay}" Content="Auto" Command="{Binding SetBackendAuto}" IsEnabled="{Binding !Upscaling}" />
-                <ToggleButton IsChecked="{Binding TensorRtBackendSelected, Mode=OneWay}" Content="TensorRT" Command="{Binding SetBackendTensorRt}" IsEnabled="{Binding !Upscaling}" />
-                <ToggleButton IsVisible="{x:Static services:UpscaleBackends.TensorRtRtxAvailable}" IsChecked="{Binding TensorRtRtxBackendSelected, Mode=OneWay}" Content="TensorRT-RTX" Command="{Binding SetBackendTensorRtRtx}" IsEnabled="{Binding !Upscaling}" />
+                <ToggleButton IsChecked="{Binding CudaBackendSelected, Mode=OneWay}" Content="CUDA" Command="{Binding SetBackendCuda}" IsEnabled="{Binding !Upscaling}" />
                 <ToggleButton IsVisible="{x:Static services:UpscaleBackends.DirectMlAvailable}" IsChecked="{Binding DirectMlBackendSelected, Mode=OneWay}" Content="DirectML" Command="{Binding SetBackendDirectMl}" IsEnabled="{Binding !Upscaling}" />
+              </StackPanel>
+              <!-- CUDA's engines for the models its built-in kernels can't run (TensorRT-RTX: Windows) -->
+              <StackPanel Classes="row" IsVisible="{Binding ShowEngineFallback}">
+                <ContentControl Classes="hint" Content="Engine fallback">
+                  <ToolTip.Tip>
+                    <StackPanel Spacing="6">
+                      <TextBlock TextWrapping="Wrap" Text="The engines CUDA builds for the models its built-in kernels can't run (and for every model with native GPU kernels off)." />
+                      <TextBlock TextWrapping="Wrap" xml:space="preserve"><Bold>Auto</Bold>: TensorRT-RTX on the GPUs it's the default for (RTX 20 / GTX 16 series and newer) when its component is installed, or wherever TensorRT isn't; otherwise TensorRT.</TextBlock>
+                      <TextBlock TextWrapping="Wrap" xml:space="preserve"><Bold>TensorRT</Bold>: builds an engine for each model and tile size the first time it's used, which takes a few minutes.</TextBlock>
+                      <TextBlock TextWrapping="Wrap" xml:space="preserve"><Bold>TensorRT-RTX</Bold>: builds its engines in seconds instead of minutes, and upscales faster than TensorRT. Output is equivalent to TensorRT's but not bit-identical. Falls back to TensorRT if TensorRT-RTX can't run. Needs the TensorRT-RTX component (App Settings > Components).</TextBlock>
+                    </StackPanel>
+                  </ToolTip.Tip>
+                </ContentControl>
+                <ToggleButton IsChecked="{Binding FallbackAutoSelected, Mode=OneWay}" Content="Auto" Command="{Binding SetFallbackAuto}" IsEnabled="{Binding !Upscaling}" />
+                <ToggleButton IsChecked="{Binding FallbackTensorRtSelected, Mode=OneWay}" Content="TensorRT" Command="{Binding SetFallbackTensorRt}" IsEnabled="{Binding !Upscaling}" />
+                <ToggleButton IsChecked="{Binding FallbackTensorRtRtxSelected, Mode=OneWay}" Content="TensorRT-RTX" Command="{Binding SetFallbackTensorRtRtx}" IsEnabled="{Binding !Upscaling}" />
               </StackPanel>
               <StackPanel Classes="row">
                 <ContentControl Classes="hint" Content="Device"
@@ -932,10 +948,15 @@
                 <ComboBox ItemsSource="{Binding DeviceList}" SelectedIndex="{Binding SelectedDeviceIndex, Mode=TwoWay}" IsEnabled="{Binding !Upscaling}" />
               </StackPanel>
               <ContentControl Classes="hint" HorizontalAlignment="Left" IsVisible="{Binding !DirectMlBackendSelected}"
-                              ToolTip.Tip="On RTX 30 and newer GPUs, models run on built-in GPU kernels instead of TensorRT engines: faster, and nothing to build before the first upscale. Turn this off to use TensorRT engines for every model, for example if a model's output looks wrong or fails. Applies to TensorRT and TensorRT-RTX. On by default.">
-                <CheckBox IsChecked="{Binding UseNativeKernels}" Content="Use native GPU kernels" IsEnabled="{Binding !Upscaling}" />
+                              ToolTip.Tip="On RTX 30 and newer GPUs, models run on built-in CUDA kernels instead of TensorRT engines: faster, and nothing to build before the first upscale. Turn this off to use TensorRT or TensorRT-RTX engines for every model, for example if a model's output looks wrong or fails. Without the TensorRT component the built-in kernels are all CUDA has, so this stays on. On by default.">
+                <CheckBox IsChecked="{Binding UseNativeKernels}" Content="Use native GPU kernels" IsEnabled="{Binding NativeKernelsSettingEnabled}" />
               </ContentControl>
               <TextBlock Foreground="Gray" TextWrapping="Wrap" Text="{Binding DeviceStatusText}" />
+              <!-- CUDA without TensorRT: the built-in kernels alone -->
+              <StackPanel Classes="row" Spacing="8" IsVisible="{Binding ShowCudaNote}">
+                <materialIcons:MaterialIcon Kind="InformationOutline" Opacity="0.7" />
+                <TextBlock TextWrapping="Wrap" Text="{Binding CudaNoteText}" />
+              </StackPanel>
               <!-- Setup check: shown only when another choice is clearly faster here -->
               <StackPanel Classes="row" Spacing="8" IsVisible="{Binding ShowBackendSetupHint}">
                 <materialIcons:MaterialIcon Kind="Lightbulb" Opacity="0.7" />

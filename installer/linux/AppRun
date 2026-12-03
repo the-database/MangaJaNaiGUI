@@ -13,6 +13,9 @@ HERE="$(dirname "$(readlink -f "$0")")"
 # Desktop integration:
 #   <AppImage> --install     register a menu entry
 #   <AppImage> --uninstall   remove it
+# TensorRT (see below):
+#   <AppImage> --no-tensorrt   turn it down: it isn't installed, and is freed from the store if it was
+#   <AppImage> --tensorrt      take that back: it installs on the next launch
 case "${1:-}" in
   --install|--uninstall)
     APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
@@ -34,7 +37,7 @@ case "${1:-}" in
 [Desktop Entry]
 Type=Application
 Name=MangaJaNai GUI
-Comment=Upscale manga and images with ONNX models on NVIDIA TensorRT
+Comment=Upscale manga and images with ONNX models on NVIDIA GPUs (CUDA)
 Exec="$target"
 TryExec=$target
 Icon=mangajanai-gui
@@ -54,6 +57,43 @@ DATA="${XDG_DATA_HOME:-$HOME/.local/share}/MangaJaNaiGUI"
 STATE="${XDG_CONFIG_HOME:-$HOME/.config}/MangaJaNaiConverterGui"
 mkdir -p "$DATA" "$STATE"
 
+# TensorRT is optional where CUDA runs without it: libaji's built-in CUDA kernels (libaji_cuda.so, in
+# the image) run on GeForce RTX 30 series and newer, while RTX 20 / GTX 16 series GPUs need TensorRT
+# (Linux has no DirectML). It's installed unless turned down: "declined": ["tensorrt"] in
+# $DATA/components.json, the mark the updater keeps for other installs. Declined, the next launch's
+# install leaves it out of the pack set, which frees it from the store.
+components="$DATA/components.json"
+trt_declined() {
+    [ -f "$components" ] && tr -d ' \t\r\n' < "$components" | grep -q '"declined":\[[^]]*"tensorrt"'
+}
+# Whether an NVIDIA GPU here runs the built-in CUDA kernels (compute capability 8.0+).
+native_gpu() {
+    for c in $(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | tr -d ' .'); do
+        [ "$c" -ge 80 ] 2>/dev/null && return 0
+    done
+    return 1
+}
+case "${1:-}" in
+  --no-tensorrt)
+    # Not where CUDA needs it (NVIDIA GPUs, none of them RTX 30 series or newer), as the updater's
+    # --decline: say why.
+    if nvidia-smi -L >/dev/null 2>&1 && ! native_gpu; then
+        echo "TensorRT not declined: CUDA needs it on this PC's NVIDIA GPU (RTX 20 / GTX 16 series)."
+        exit 0
+    fi
+    printf '{\n  "declined": [\n    "tensorrt"\n  ]\n}\n' > "$components"
+    echo "TensorRT turned down: the next launch leaves it out. Upscaling runs on the built-in CUDA kernels"
+    echo "(RTX 30 series and newer); models they can't run fail."
+    echo "Run with --tensorrt to install it again."
+    exit 0
+    ;;
+  --tensorrt)
+    rm -f "$components"
+    echo "TensorRT installs on the next launch."
+    exit 0
+    ;;
+esac
+
 # TensorRT, this GPU's builder pack and the default models come from the shared pack store
 # (~/.local/share/the-database/aji, shared with other apps: aji-runtime), installed by the aji-runtime
 # in the image from the runtime release manifest.json pins. One install per version and pack set, in
@@ -72,7 +112,7 @@ export AJI_RUNTIME_JSON="$DATA/aji-runtime.json"
 # The NVIDIA GPUs' compute capabilities (86 for 8.6). TensorRT needs 7.5+ (RTX 20 / GTX 16 series and
 # newer; the app's GpuSupport.TrtMinComputeCapability): older GPUs are left out, and with only those
 # there's no TensorRT (Linux has no DirectML), so only the models. The newest GPU picks the DAT2/HAT
-# variant: bf16 on 8.0+, else fp32.
+# variant: bf16 on 8.0+, else fp32. The built-in CUDA kernels run from 8.0 (native).
 TRT_MIN_CC=75
 ccs="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | tr -d ' .' | sort -un)"
 trt_sms=""
@@ -81,11 +121,15 @@ for c in $ccs; do
 done
 cc="$(echo "$ccs" | tail -1)"
 variant=fp32
-[ "${cc:-0}" -ge 80 ] 2>/dev/null && variant=bf16
+native=0
+[ "${cc:-0}" -ge 80 ] 2>/dev/null && variant=bf16 && native=1
 want="models-mangajanai,models-illustrationjanai,models-illustrationjanai-$variant"
 # trt: the TensorRT runtime and a builder pack per GPU generation in trt_sms (passed as --gpus, so an
-# old GPU next to a new one gets no builder pack). Linux has no TensorRT-RTX.
-[ -n "$trt_sms" ] && want="trt,$want"
+# old GPU next to a new one gets no builder pack). Linux has no TensorRT-RTX. Turned down, it's left
+# out where a GPU runs the built-in CUDA kernels (with none, CUDA needs it).
+if [ -n "$trt_sms" ] && { [ $native = 0 ] || ! trt_declined; }; then
+    want="trt,$want"
+fi
 stamp="$DATA/aji-runtime.stamp"
 target="${APPIMAGE:-$HERE/AppRun}"
 # Whether the store's ref for this app names this AppImage and all its packs are there. The ref keeps
@@ -140,5 +184,7 @@ if [ $need = 1 ] && [ -x "$HERE/aji-runtime" ] && [ -n "$url" ] && [ -n "$sha" ]
 fi
 
 export MANGAJANAI_STATE_DIR="$STATE"
+# where the app reads the TensorRT install's state (the decline mark, the install's lock and log)
+export MANGAJANAI_APPIMAGE_DATA="$DATA"
 cd "$STATE"
 exec "$HERE/MangaJaNaiConverterGui" "$@"

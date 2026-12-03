@@ -43,7 +43,7 @@ cat > "$APPDIR/mangajanai-gui.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=MangaJaNai GUI
-Comment=Upscale manga and images with ONNX models on NVIDIA TensorRT
+Comment=Upscale manga and images with ONNX models on NVIDIA GPUs (CUDA)
 Exec=AppRun
 Icon=mangajanai-gui
 Terminal=false

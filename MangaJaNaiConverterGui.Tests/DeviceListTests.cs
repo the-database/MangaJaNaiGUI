@@ -75,6 +75,18 @@ namespace MangaJaNaiConverterGui.Tests
             Assert.False(ModelVariants.Bf16Runnable("tensorrt", device.ComputeCapability));
         }
 
+        // bf16 runs on CUDA (any engine fallback) from compute capability 8.0, never on DirectML.
+        [Theory]
+        [InlineData("cuda", "8.6", true)]
+        [InlineData("tensorrt", "8.9", true)]
+        [InlineData("tensorrt-rtx", "12.0", true)]
+        [InlineData("cuda", "7.5", false)]
+        [InlineData("directml", "8.6", false)]
+        [InlineData("auto", "8.6", false)]
+        [InlineData(null, "8.6", false)]
+        public void Bf16RunsOnCudaFromAmpere(string? backend, string cc, bool runnable) =>
+            Assert.Equal(runnable, ModelVariants.Bf16Runnable(backend, cc));
+
         [Theory]
         [InlineData("")]
         [InlineData("ERROR something")]

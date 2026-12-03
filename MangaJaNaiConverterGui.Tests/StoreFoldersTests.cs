@@ -70,7 +70,7 @@ namespace MangaJaNaiConverterGui.Tests
         [Fact]
         public void The_tensorrt_runtime_can_be_in_the_store()
         {
-            string trt = Pack("trt-runtime", BackendService.Exe("trtexec"), OperatingSystem.IsWindows() ? "cudart64_13.dll" : "libcudart.so.13");
+            string trt = Pack("trt-runtime", BackendService.Exe("trtexec"), BackendService.NvinferLibrary, OperatingSystem.IsWindows() ? "cudart64_13.dll" : "libcudart.so.13");
             WriteRuntimeJson(new { format = 1, trt });
             Assert.True(Service().IsTensorRtRuntimeInstalled);
         }
@@ -86,6 +86,7 @@ namespace MangaJaNaiConverterGui.Tests
             Directory.CreateDirectory(trt);
             Directory.CreateDirectory(models);
             File.WriteAllText(Path.Combine(trt, BackendService.Exe("trtexec")), "x");
+            File.WriteAllText(Path.Combine(trt, BackendService.NvinferLibrary), "x");
             File.WriteAllText(Path.Combine(trt, OperatingSystem.IsWindows() ? "cudart64_13.dll" : "libcudart.so.13"), "x");
             File.WriteAllText(Path.Combine(models, "a.onnx"), "x");
             var sep = Path.DirectorySeparatorChar;
