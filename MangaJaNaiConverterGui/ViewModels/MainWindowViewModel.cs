@@ -1414,9 +1414,11 @@ namespace MangaJaNaiConverterGui.ViewModels
                 foreach (var p in (Newtonsoft.Json.Linq.JArray?)root["packs"] ?? [])
                 {
                     // declined: a recommended TensorRT pack the user turned down
+                    // optional: matched to this GPU but off by default (TensorRT on RTX 30 series and newer)
                     packs.Add(new ComponentItem((string?)p["name"] ?? "", (long?)p["bytes"] ?? 0,
                         (bool?)p["installed"] ?? false, (bool?)p["recommended"] ?? false,
-                        declined: (bool?)p["declined"] ?? false, tensorRtRequired: nvidia && !native));
+                        declined: (bool?)p["declined"] ?? false, tensorRtRequired: nvidia && !native,
+                        optional: (bool?)p["optional"] ?? false));
                 }
                 _allComponents = packs;
                 _gpuNvidia = nvidia;
@@ -1465,7 +1467,7 @@ namespace MangaJaNaiConverterGui.ViewModels
         {
             var directMl = BackendIsDirectMl;
             Components = new AvaloniaList<ComponentItem>(
-                _allComponents.Where(c => ComponentItem.IsShown(c.Name, c.Installed, c.Recommended, _gpuNvidia, directMl)));
+                _allComponents.Where(c => ComponentItem.IsShown(c.Name, c.Installed, c.Recommended || c.Optional, _gpuNvidia, directMl)));
         }
 
         // TensorRT's runtime comes with the builder packs this GPU needs (and TensorRT-RTX where it's
@@ -2907,9 +2909,12 @@ namespace MangaJaNaiConverterGui.ViewModels
 
     // A downloadable component pack, surfaced in the App Settings component manager. declined: a
     // recommended TensorRT pack the user turned down (the updater leaves it out). tensorRtRequired:
-    // CUDA needs TensorRT on this PC's NVIDIA GPU (RTX 20 / GTX 16 series).
-    public class ComponentItem(string name, long bytes, bool installed, bool recommended, bool declined = false, bool tensorRtRequired = false)
+    // CUDA needs TensorRT on this PC's NVIDIA GPU (RTX 20 / GTX 16 series). optional: matched to this
+    // PC's GPU but off by default (TensorRT on RTX 30 series and newer), so listed, not recommended.
+    public class ComponentItem(string name, long bytes, bool installed, bool recommended, bool declined = false, bool tensorRtRequired = false,
+                               bool optional = false)
     {
+        public bool Optional { get; } = optional;
         public string Name { get; } = name;
         public long Bytes { get; } = bytes;
         public bool Installed { get; } = installed;
@@ -2982,10 +2987,10 @@ namespace MangaJaNaiConverterGui.ViewModels
         };
 
         public string SizeText => $"{Bytes / 1048576} MB";
-        // "not selected": a pack the TensorRT choice would install, turned down; others stay "available".
-        // TensorRT matched to a GPU that runs the built-in CUDA kernels (RTX 30 and newer) is optional.
-        public string StateText => Installed ? "installed" : Declined && Recommended ? "not selected"
-            : Recommended ? (TensorRtChoice.Group(Name) && !TensorRtRequired ? "optional" : "recommended") : "available";
+        // "not selected": a pack the TensorRT choice would install, turned down; "optional": one off by
+        // default (TensorRT on RTX 30 series and newer); others stay "available"
+        public string StateText => Installed ? "installed" : Declined && (Recommended || Optional) ? "not selected"
+            : Recommended ? "recommended" : Optional ? "optional" : "available";
         public bool CanInstall => !Installed;
         public bool CanRemove => Installed;
     }

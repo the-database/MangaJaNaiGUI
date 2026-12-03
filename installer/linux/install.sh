@@ -1,12 +1,13 @@
 #!/bin/sh
 # MangaJaNai GUI (Linux tarball) installer.
 #
-# Run from inside the extracted folder: `./install.sh` (`./install.sh --no-tensorrt` leaves TensorRT
-# out: CUDA then runs on its built-in kernels, RTX 30 series and newer). It does NOT move the folder - it registers the
-# in-place tree with your desktop:
+# Run from inside the extracted folder: `./install.sh`. On RTX 30 series and newer TensorRT is optional
+# and off by default (CUDA runs every default model on its built-in kernels): `./install.sh --tensorrt`
+# installs it, for custom models they can't run, and `./install.sh --no-tensorrt` leaves it out from
+# now on. It does NOT move the folder - it registers the in-place tree with your desktop:
 #   - a launcher symlink in ~/.local/bin (mangajanai-gui)
 #   - a .desktop menu entry (~/.local/share/applications)
-# then installs the components for the detected GPU (the default models, and TensorRT unless turned down)
+# then installs the components for the detected GPU (the default models, and TensorRT where the GPU needs it)
 # into the tree. The tree stays writable, so the in-app updater and component manager keep working.
 # Uninstall with ./uninstall.sh (the tree itself is removed by deleting it).
 set -eu
@@ -14,6 +15,7 @@ set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 auto="--auto"
 [ "${1:-}" = "--no-tensorrt" ] && auto="--auto --exclude tensorrt"
+[ "${1:-}" = "--tensorrt" ] && auto="--auto --include tensorrt"
 APP="$HERE/MangaJaNaiConverterGui"
 BIN="${XDG_BIN_HOME:-$HOME/.local/bin}"
 APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
@@ -53,7 +55,10 @@ echo "Installed:"
 echo "  launcher : $BIN/mangajanai-gui  ->  $APP"
 echo "  menu     : $APPS/mangajanai-gui.desktop"
 echo
-echo "Installing the components for this GPU (the default models and TensorRT)..."
+case "$auto" in
+    *--include*) echo "Installing the components for this GPU (the default models and TensorRT)..." ;;
+    *) echo "Installing the components for this GPU (the default models, and TensorRT where the GPU needs it)..." ;;
+esac
 # shellcheck disable=SC2086
 "$HERE/MangaJaNaiUpdater" $auto || echo "Component install failed; MangaJaNai GUI offers it again on first launch."
 echo

@@ -177,13 +177,14 @@ namespace MangaJaNaiConverterGui.Services
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share"), "MangaJaNaiGUI");
 
         // Why the AppImage has no TensorRT, from AppRun's files in dataDir: turned down ("declined" in
-        // components.json; it counts only with a GPU that runs the built-in CUDA kernels, since AppRun
-        // installs TensorRT anyway where CUDA needs it), still downloading (its install's lock, held by
-        // a live process), failed (its log says so), or none of these (it installs on the next launch).
+        // components.json) or off by default and not asked for (no .tensorrt-wanted from --tensorrt),
+        // which count only with a GPU that runs the built-in CUDA kernels, since AppRun installs
+        // TensorRT anyway where CUDA needs it; still downloading (its install's lock, held by a live
+        // process), failed (its log says so), or none of these (it installs on the next launch).
         // nativeGpu: an NVIDIA GPU of compute capability 8.0+. pidAlive: whether a process runs (tests).
         public static AppImageTensorRt AppImageTensorRtState(string dataDir, bool nativeGpu, Func<int, bool>? pidAlive = null)
         {
-            if (nativeGpu && ComponentsFile.TensorRtDeclined(dataDir))
+            if (nativeGpu && (ComponentsFile.TensorRtDeclined(dataDir) || !File.Exists(Path.Combine(dataDir, ".tensorrt-wanted"))))
             {
                 return AppImageTensorRt.Declined;
             }
@@ -367,7 +368,8 @@ namespace MangaJaNaiConverterGui.Services
     public enum AppImageTensorRt
     {
         NotAppImage,
-        // turned down with --no-tensorrt
+        // turned down with --no-tensorrt, or off by default (RTX 30 series and newer) and not asked for
+        // with --tensorrt
         Declined,
         // the first-launch install is still running
         Downloading,

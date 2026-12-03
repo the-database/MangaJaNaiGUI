@@ -153,8 +153,7 @@ namespace MangaJaNaiConverterGui.Tests
         public void ADeclinedTensorRtPackIsNotSelected()
         {
             Assert.Equal("not selected", new ComponentItem("trt-runtime", 0, false, true, declined: true).StateText);
-            Assert.Equal("optional", new ComponentItem("trt-runtime", 0, false, true).StateText);
-            Assert.Equal("optional", new ComponentItem("trt-sm86", 0, false, true).StateText);
+            Assert.Equal("optional", new ComponentItem("trt-runtime", 0, false, false, optional: true).StateText);
             Assert.Equal("recommended", new ComponentItem("trt-runtime", 0, false, true, tensorRtRequired: true).StateText);
             Assert.Equal("recommended", new ComponentItem("models-mangajanai", 0, false, true).StateText);
             Assert.Equal("installed", new ComponentItem("trt-runtime", 0, true, true, declined: true).StateText);

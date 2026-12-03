@@ -310,8 +310,9 @@ namespace MangaJaNaiConverterGui.Tests
             Assert.StartsWith("Using DirectML. NVIDIA GeForce RTX 2080 needs the TensorRT component for CUDA", vm.DeviceStatusText);
         }
 
-        // The AppImage's state, from AppRun's files: the decline mark (only with a GPU that runs the
-        // built-in kernels), its install's lock (a live process) and log.
+        // The AppImage's state, from AppRun's files: the decline mark and the --tensorrt ask (only with
+        // a GPU that runs the built-in kernels, where TensorRT is off by default), its install's lock (a
+        // live process) and log.
         [Fact]
         public void AppImageStateFollowsAppRunsFiles()
         {
@@ -319,6 +320,10 @@ namespace MangaJaNaiConverterGui.Tests
             try
             {
                 bool Alive(int pid) => pid == 4242;
+                // RTX 30 series and newer: off by default until asked for
+                Assert.Equal(AppImageTensorRt.Declined, UpscaleBackends.AppImageTensorRtState(dir, true, Alive));
+                Assert.Equal(AppImageTensorRt.Missing, UpscaleBackends.AppImageTensorRtState(dir, false, Alive));
+                File.WriteAllText(Path.Combine(dir, ".tensorrt-wanted"), "");
                 Assert.Equal(AppImageTensorRt.Missing, UpscaleBackends.AppImageTensorRtState(dir, true, Alive));
 
                 File.WriteAllText(Path.Combine(dir, "fetch.log"), "MangaJaNai GUI: the pack store install failed; it runs again on the next launch.\n");

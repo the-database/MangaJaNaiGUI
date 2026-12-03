@@ -143,7 +143,10 @@ namespace MangaJaNaiConverterGui.Services
     // --decline stands for its packs (every trt-* pack: the runtime, the builder packs, trt-rtx), and
     // the declined mark keeps --auto from installing them. tensorRtRequired: CUDA can't run here
     // without TensorRT (Linux with only RTX 20 / GTX 16 series GPUs, where there's no DirectML), so
-    // TensorRT can't be declined there.
+    // TensorRT can't be declined there. offByDefault: an NVIDIA GPU here runs the built-in CUDA kernels
+    // (compute capability 8.0+, RTX 30 series and newer), which run every default model, so TensorRT
+    // is optional and off unless asked for, as if declined; RTX 20 / GTX 16 series alone need it, so
+    // it's on by default.
     public static class TensorRtChoice
     {
         public const string Alias = "tensorrt";
@@ -160,15 +163,26 @@ namespace MangaJaNaiConverterGui.Services
         public static bool Declined(IEnumerable<string> declined, IReadOnlyDictionary<string, string> installed, bool tensorRtRequired = false) =>
             !tensorRtRequired && declined.Any(IsAlias) && !installed.ContainsKey("trt-runtime");
 
+        // TensorRT is off: its runtime isn't installed, CUDA doesn't need it, and the user turned it
+        // down or it's off by default here. An install that has it keeps it current either way.
+        public static bool Off(IEnumerable<string> declined, IReadOnlyDictionary<string, string> installed, bool tensorRtRequired,
+                               bool offByDefault) =>
+            !tensorRtRequired && (declined.Any(IsAlias) || offByDefault) && !installed.ContainsKey("trt-runtime");
+
+        // Whether --auto installs (or keeps current) a pack without being asked: an installed one, or
+        // one matched to this hardware (rec), a TensorRT one only while TensorRT isn't off (trtOff).
+        public static bool Preselect(string pack, IReadOnlyDictionary<string, string> installed, IEnumerable<string> rec, bool trtOff) =>
+            installed.ContainsKey(pack) || (rec.Contains(pack, StringComparer.OrdinalIgnoreCase) && !(Group(pack) && trtOff));
+
         // --auto's --include / --exclude with the alias expanded and the declined mark applied:
         // include tensorrt takes the TensorRT packs this hardware needs (rec); exclude tensorrt leaves
         // out every TensorRT pack (installed ones: kept but not updated in the install folder, removed
-        // in the shared pack store, which installs exactly what's wanted); declined leaves out the
-        // ones that aren't installed.
+        // in the shared pack store, which installs exactly what's wanted); declined, or off by default
+        // (Off), leaves out the ones that aren't installed.
         public static (HashSet<string> Include, HashSet<string> Exclude) AutoChoices(
             IEnumerable<string> autoInclude, IEnumerable<string> autoExclude, IEnumerable<string> published,
             IEnumerable<string> rec, IReadOnlyDictionary<string, string> installed, IEnumerable<string> declined,
-            bool tensorRtRequired = false)
+            bool tensorRtRequired = false, bool offByDefault = false)
         {
             var include = new HashSet<string>(autoInclude.Where(n => !IsAlias(n)), StringComparer.OrdinalIgnoreCase);
             var exclude = new HashSet<string>(autoExclude.Where(n => !IsAlias(n)), StringComparer.OrdinalIgnoreCase);
@@ -181,7 +195,7 @@ namespace MangaJaNaiConverterGui.Services
                 exclude.UnionWith(published.Where(Group));
                 include.ExceptWith(exclude);
             }
-            else if (Declined(declined, installed, tensorRtRequired))
+            else if (Off(declined, installed, tensorRtRequired, offByDefault))
             {
                 exclude.UnionWith(published.Where(n => Group(n) && !installed.ContainsKey(n) && !include.Contains(n)));
             }
